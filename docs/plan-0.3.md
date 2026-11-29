@@ -28,13 +28,15 @@ charged in tmats; temporary core input remains core-owned. Future retained core
 buffers are attributed but never added again to tmats-owned bytes. Neither pool
 accounting nor the sum is a process-RSS guarantee; runtime/source overhead is extra.
 
-## Default-budget recommendation — owner decision requested
+## Approved default budget — keep 320 MiB
 
-**Recommend keeping 256 MiB with R for the reduced setup-copy scope.** Raising B
-is no longer necessary to hold setup text in core. The previous 320 MiB choice
-has not been silently revoked: owner confirmation is required to adopt 256 MiB
-for 0.3. Current 0.2 constants are unchanged. Types migration can proceed while
-this choice is reviewed; reserve/default acceptance must name the chosen value.
+Owner 2026-11-29 selects **keep 320 MiB**: [ADR 0003](adr/0003-keep-320-mib.md).
+The 256 MiB proposal is **not adopted**. The comparison below remains rationale,
+not an open choice. Core 0.3 keeps room for a future maximum-packet zero-copy
+transfer and legacy maximum-setup coalescing; the reserve guarantee itself still
+comes from admission enforcement. No current constant changes in this docs PR;
+the approved default is implemented with the reserve accounting slice. Types
+migration is independently authorized once its registry gate passes.
 
 Illustrative **reviewed 0.2 64-bit geometry**, not a hard-coded 0.3 layout:
 Q=524,288, charged UNIT=524,320; H=134,217,728 uses 256 blocks, so R=134,225,920.
@@ -56,15 +58,17 @@ M is the coalesced owner's charge, not a second W charge; derive both from the
 actual layout. This row describes legacy explicit coalescing, not permission to
 borrow R in a protected session. Tmats setup-copy A copies text from spans/chunks
 and does **not** require coalescing, so this added behavior does not change the
-256 MiB recommendation; it is nevertheless a default change the owner must see.
+chosen 320 MiB default; this existing user-visible behavior is part of the
+recorded comparison. The former 256 MiB recommendation is rejected.
 
 Under either B, one maximum reader packet plus bounded W fits independently of
 holder return. Setup text up to 128 MiB is in the separate tmats ledger, not C.
-256 therefore supports the reduced TMATS path; 320 buys extra **future holder
-admission**, not a stronger reserve guarantee. A reserve prevents holder-caused
+256 could support the reduced TMATS path, but was not selected; 320 buys extra
+**future holder admission**, not a stronger reserve guarantee. A reserve prevents holder-caused
 reader stalls; it cannot make arbitrary retention fit or promise every hand-off
-succeeds. Proposed combined accounted caps are 256+512=**768 MiB** or
-320+512=**832 MiB**, plus external overhead. Neither is one 512 MiB process cap.
+succeeds. The selected combined accounted cap is 320+512=**832 MiB**, plus
+external overhead; the rejected 256 comparison would be 768 MiB. Neither is one
+512 MiB process cap.
 
 ### Tmats-side ledger caveat (review-reported, not a core blocker)
 
@@ -76,7 +80,7 @@ same model is about 242 MB. Thus setup-copy A removes core fragment amplificatio
 not every possible ledger refusal for conforming, pathologically short items.
 Tmats must state this in its ADR-0036 setup-copy amendment and qualify its actual
 ledger admission. These are attributed review calculations, not results from
-inspecting or modifying tmats here. Core's reserve/budget recommendation is unchanged.
+inspecting or modifying tmats here. Core's selected 320 MiB budget is unchanged.
 
 ## Reserve contract (option 2; API sketch in the design)
 
@@ -106,8 +110,8 @@ inspecting or modifying tmats here. Core's reserve/budget recommendation is unch
 | Slice | Scope | Acceptance evidence |
 | --- | --- | --- |
 | 1 — this decision/plan PR | Verbatim ADR first, revised scope, budget comparison flagged to owner. | Docs/links/arithmetic checks only; old records preserved, no runtime claims. |
-| 2 — types 0.2 migration | **Start after verified crates.io publication**, separate PR. One registry types ^0.2, defaults off; public Rtc/PacketFacts identity and reviewed structural mapping, with no guessed fields or payload semantics. | Served package checksum/version/yank status and sparse-index visibility; MSRV/consumer identity fixtures; intentional 0.2->0.3 semver break; package verification. No dependency on the pending B choice. |
-| 3 — reserve accounting primitives | Per-buffer credits, protected/general aggregate classes, geometry and workspace/idle preflight; no holder accounts. Stage incomplete reader integration privately. | Independent exact-fit/overflow/32-bit checks, returned/cancelled credits, no constructor/coalescing bypass; L2-HOT-008 O(1) extra counter work under existing locks, no unretained allocation/new lock. Budget default only after owner choice. |
+| 2 — types 0.2 migration | **Start after verified crates.io publication**, separate PR. One registry types ^0.2, defaults off; public Rtc/PacketFacts identity and reviewed structural mapping, with no guessed fields or payload semantics. | Served package checksum/version/yank status and sparse-index visibility; MSRV/consumer identity fixtures; intentional 0.2->0.3 semver break; package verification. Independent of reserve implementation; B=320 MiB is settled. |
+| 3 — reserve accounting primitives | Per-buffer credits, protected/general aggregate classes, geometry and workspace/idle preflight; no holder accounts. Stage incomplete reader integration privately. | Independent exact-fit/overflow/32-bit checks, returned/cancelled credits, no constructor/coalescing bypass; L2-HOT-008 O(1) extra counter work under existing locks, no unretained allocation/new lock. Implement and test the approved B=320 MiB default. |
 | 4 — protected reader integration | Own/reuse reader buffer, prepaid receiver transfer, source/recovery/error semantics, non-waiting reader reserve guarantee. | Full-size reader tests with other credits saturated; successful hand-off/return then next frame without holder returns, negative oversized hand-off leaves source intact; L2-COA-010/L3-BUD-008 legacy/session distinctions. No false all-holder-admission promise. |
 | 5 — qualification | Allocation reuse, concurrent holders, cancellation, memory/commit/performance. | Existing zero-warmed-allocation/four-worker tests and read_strategy_bench under L2-HOT-008; informational, no timing gate. Isolated RSS/commit controls, explicit real-size Windows i686 functional oracle, no i686 memory gate. |
 | 6 — candidate reconciliation | Requirements/API/migration/full coverage, version/lock/changelog/notes, package and unsigned Trusted Publishing dry run. | Exact-head CI/CodeQL, archived README/source, no path/git dependency, remaining gaps listed. Separate owner release approval. |
@@ -129,10 +133,10 @@ assignment. The current docs PR is not implementation acceptance.
    permitted allowance. No holder return/credit wait, no touched-R preallocation
    at construction; each charge/workspace/idle invariant is asserted.
 3. A maximum future held packet plus the next maximum reader frame passes at
-   **explicit B=320 MiB**. It is a default-positive test only if the owner keeps
-   320. At B=256 the same transfer is a typed capacity refusal, reader intact;
+   **default B=320 MiB**. At explicitly caller-lowered B=256 the same transfer is
+   a typed capacity refusal, reader intact;
    do not label normal setup copy-out input abnormal or promise that transfer fits.
-4. Test a one-block future zero-copy transfer at either proposed default, receiver
+4. Test a one-block future zero-copy transfer at the approved default, receiver
    reuse with zero warmed allocations, source changes, tails, cancel/deadline,
    reserve-stealing/coalescing/constructor mutants and exact lower-limit edges.
 
@@ -142,7 +146,7 @@ well as 64-bit OSes; no reduced-geometry substitution or new i686 RSS gate.
 For that separate pair-only process, propose **288 MiB**, justified by the two
 128 MiB touched buffers plus actual W/runtime margin; a touched extra 64 MiB copy
 must trip it. A separately filled/touched whole-budget stress case can use the
-selected B+16 MiB margin after measurement (272 or 336 MiB), never just virtual
+approved B+16 MiB = 336 MiB margin after measurement, never just virtual
 entitlements. Keep existing capture 32 MiB/whole small-case 12 MiB gates unchanged.
 
 ## Release coordination
