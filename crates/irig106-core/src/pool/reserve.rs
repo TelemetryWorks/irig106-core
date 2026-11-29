@@ -216,6 +216,57 @@ mod tests {
         worker.join().unwrap();
     }
     #[test]
+    fn registration_drop_preserves_reserve_for_an_empty_open_assembly() {
+        let p = pool();
+        let r = p.reserve_reader(2).unwrap();
+        let mut a = r.try_begin(2).unwrap();
+        drop(r); // Assembly is open, but no block has been taken yet.
+        let empty = p.stats().unwrap();
+        assert_eq!(
+            (
+                empty.reserved_bytes,
+                empty.reader_bytes,
+                empty.allocated_blocks
+            ),
+            (2 * UNIT, 0, 0)
+        );
+        assert!(matches!(p.try_begin(1), Err(PoolError::PolicyConflict)));
+        let b = a.try_next_block().unwrap();
+        assert_eq!(p.stats().unwrap().reader_bytes, UNIT);
+        assert_eq!(p.stats().unwrap().reserved_bytes, 2 * UNIT);
+        drop(a);
+        assert_eq!(p.stats().unwrap().reserved_bytes, 2 * UNIT);
+        drop(b);
+        assert_eq!(p.stats().unwrap().reserved_bytes, 0);
+        assert_eq!(p.stats().unwrap().reader_bytes, 0);
+        drop(p.try_begin(1).unwrap());
+    }
+    #[test]
+    fn workspace_refusal_counts_warm_idle_without_evicting_it() {
+        let p = pool();
+        let mut a = p.try_begin(4).unwrap();
+        let blocks: [_; 4] = std::array::from_fn(|_| a.try_next_block().unwrap());
+        drop((blocks, a)); // No assembly contention can mask the actual-use check.
+        let _r = p.reserve_reader(2).unwrap();
+        let before = p.stats().unwrap();
+        assert_eq!(
+            (
+                before.idle_blocks,
+                before.general_bytes,
+                before.reader_bytes
+            ),
+            (4, 0, 0)
+        );
+        let bytes = p.shared.budget - p.shared.fixed - before.reserved_bytes;
+        assert_eq!(
+            p.shared.fixed + before.reserved_bytes + bytes,
+            p.shared.budget
+        );
+        assert!(before.used_bytes + bytes > p.shared.budget);
+        assert!(matches!(p.workspace(bytes), Err(PoolError::WouldBlock)));
+        assert_eq!(format!("{:?}", p.stats().unwrap()), format!("{before:?}"));
+    }
+    #[test]
     fn geometry_failure_rollback_and_cancellation() {
         let p = pool();
         assert!(matches!(
