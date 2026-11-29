@@ -1,4 +1,4 @@
-//! Actual hybrid implementation versus its configured direct-read baseline.
+//! Informational actual direct/hybrid and owning protected-reader comparisons.
 use irig106_core::*;
 use std::{
     io::{self, Read},
@@ -37,12 +37,23 @@ impl<R: Read> Read for Counted<R> {
 #[test]
 #[ignore = "owner decision evidence only; release-mode matrix runs explicitly in CI"]
 fn small_body_read_strategy_benchmark() {
-    watchdog(Duration::from_secs(120), || read_benchmark_case(false));
+    watchdog(Duration::from_secs(120), || {
+        read_benchmark_case(false, false)
+    });
 }
 #[test]
 #[ignore = "checksum cost evidence only; release-mode CI, no timing gate"]
 fn data_checksum_cost_benchmark() {
-    watchdog(Duration::from_secs(120), || read_benchmark_case(true));
+    watchdog(Duration::from_secs(120), || {
+        read_benchmark_case(true, false)
+    });
+}
+#[test]
+#[ignore = "CI-only protected versus legacy hybrid transport, no timing gate"]
+fn protected_reader_cost_benchmark() {
+    watchdog(Duration::from_secs(120), || {
+        read_benchmark_case(false, true)
+    });
 }
 fn machine_evidence() {
     let model = std::fs::read_to_string("/proc/cpuinfo")
@@ -84,7 +95,7 @@ fn machine_evidence() {
     );
     println!("benchmark_target_features={features:?} (compile-time baseline/vector flags)");
 }
-fn read_benchmark_case(checksums: bool) {
+fn read_benchmark_case(checksums: bool, protected_comparison: bool) {
     machine_evidence();
     use std::{
         fs::{File, OpenOptions},
@@ -132,24 +143,45 @@ fn read_benchmark_case(checksums: bool) {
         buf: &mut PacketBuf,
         packets: usize,
         policy: WholePolicy,
-        expected_checksum: Option<bool>,
+        mode: (Option<bool>, bool),
     ) -> Sample {
-        let mut reader = WholePacketReader::stream(input, policy, pool.clone()).unwrap();
+        let (expected_checksum, protected) = mode;
+        enum Reader<R> {
+            Legacy(WholePacketReader<R>),
+            Protected(ProtectedReader<R>),
+        }
+        let mut reader = if protected {
+            Reader::Protected(
+                ProtectedReader::stream(input, policy, pool.clone(), ReserveLimits::default())
+                    .unwrap(),
+            )
+        } else {
+            Reader::Legacy(WholePacketReader::stream(input, policy, pool.clone()).unwrap())
+        };
         let deadline = Instant::now() + Duration::from_secs(60);
         let before = kernel_reads();
         let start = Instant::now();
         let mut seen = 0usize;
         let mut digest = 0usize;
         let mut checksum_outcomes = 0u8;
-        while let Some(event) = reader.next_packet_into(buf, deadline).unwrap() {
+        while let Some(event) = match &mut reader {
+            Reader::Legacy(r) => r.next_packet_into(buf, deadline),
+            Reader::Protected(r) => r.next_packet(deadline),
+        }
+        .unwrap()
+        {
             assert!(matches!(event, WholeEvent::Packet));
-            let bytes = std::hint::black_box(buf.contiguous().unwrap());
+            let packet = match &reader {
+                Reader::Legacy(_) => &*buf,
+                Reader::Protected(r) => r.packet().unwrap(),
+            };
+            let bytes = std::hint::black_box(packet.contiguous().unwrap());
             digest = digest.wrapping_add(usize::from(bytes[0]));
             // Retain a fixed outcome mask; assert after timing. Every measured
             // packet must have exactly the requested state, with no extra pass
             // or per-packet history allocation.
             checksum_outcomes |=
-                match std::hint::black_box(buf.info().unwrap().ranges.data_checksum) {
+                match std::hint::black_box(packet.info().unwrap().ranges.data_checksum) {
                     DataChecksumState::Absent => 1,
                     DataChecksumState::NotChecked => 2,
                     DataChecksumState::Verified { .. } => 4,
@@ -171,7 +203,10 @@ fn read_benchmark_case(checksums: bool) {
         );
         assert_eq!(seen, packets);
         assert_eq!(digest, packets * 0x25);
-        let calls = count(reader.into_inner());
+        let calls = count(match reader {
+            Reader::Legacy(r) => r.into_inner(),
+            Reader::Protected(r) => r.into_inner(),
+        });
         #[cfg(target_os = "linux")]
         assert_eq!(
             kernel,
@@ -189,7 +224,11 @@ fn read_benchmark_case(checksums: bool) {
         .map(|v| v.parse::<usize>().unwrap())
         .unwrap_or(16 * 1024 * 1024);
     assert!((524_288..=32 * 1024 * 1024).contains(&target));
-    if !checksums {
+    if protected_comparison {
+        println!(
+            "protected_reader: actual legacy vs owning protected hybrid; matched policy, CPU/features above; common dispatch/evidence harness; no timing gate"
+        );
+    } else if !checksums {
         println!(
             "small_body benchmark: actual adaptive hybrid (64 KiB, cutoff 4 KiB) versus direct baseline (24-byte header buffer, cutoff 0), median of 3, alternating order; generation/construction/first block initialization excluded; warm cache; EOF read included"
         );
@@ -197,13 +236,15 @@ fn read_benchmark_case(checksums: bool) {
             "small_body,size,width_bytes,mode,packets,bytes,source_reads,kernel_read_syscalls,seconds,packets_per_s,MB_per_s"
         );
     }
-    let label = if checksums {
+    let label = if protected_comparison {
+        "protected_reader"
+    } else if checksums {
         "data_checksum"
     } else {
         "small_body"
     };
     println!(
-        "{label}: median of 3 alternating modes; checksum comparison uses same actual hybrid and valid fixtures, generation/construction/warm-up excluded; warm-cache informational throughput; checksum 64/512 KiB cases aggregate 16 timed passes per sample over the same bounded file for precision"
+        "{label}: median of 3 alternating modes; matched bounded fixtures, generation/construction/warm-up excluded; warm-cache informational throughput; checksum/protected 64/512 KiB cases aggregate 16 timed passes per sample for precision"
     );
     let widths: &[usize] = if checksums { &[1, 2, 4] } else { &[0] };
     for (width, case, p) in widths.iter().flat_map(|&width| {
@@ -264,7 +305,11 @@ fn read_benchmark_case(checksums: bool) {
         let mut samples: [Vec<Sample>; 2] = std::array::from_fn(|_| Vec::with_capacity(3));
         // Aggregate repeated timed passes for the sub-ms large cases; both
         // modes use the same file/work, with construction excluded each pass.
-        let repeats = if checksums && p >= 65_536 { 16 } else { 1 };
+        let repeats = if (checksums || protected_comparison) && p >= 65_536 {
+            16
+        } else {
+            1
+        };
         for repetition in 0..3 {
             let mut batch: [Sample; 2] = std::array::from_fn(|_| Sample {
                 seconds: 0.0,
@@ -280,7 +325,7 @@ fn read_benchmark_case(checksums: bool) {
                     };
                     let policy = if checksums {
                         WholePolicy::new().with_data_checksum_verification(mode == 1)
-                    } else if mode == 0 {
+                    } else if mode == 0 && !protected_comparison {
                         WholePolicy::new()
                             .with_read_ahead_bytes(24)
                             .with_small_body_cutoff(0)
@@ -294,7 +339,10 @@ fn read_benchmark_case(checksums: bool) {
                         &mut buf,
                         packets,
                         policy,
-                        checksums.then_some(mode == 1),
+                        (
+                            checksums.then_some(mode == 1),
+                            protected_comparison && mode == 1,
+                        ),
                     );
                     batch[mode].seconds += sample.seconds;
                     batch[mode].calls += sample.calls;
@@ -310,7 +358,13 @@ fn read_benchmark_case(checksums: bool) {
         for (index, mut group) in samples.into_iter().enumerate() {
             group.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
             let median = &group[1];
-            let mode = if checksums {
+            let mode = if protected_comparison {
+                if index == 0 {
+                    "legacy_hybrid"
+                } else {
+                    "protected_hybrid"
+                }
+            } else if checksums {
                 if index == 0 {
                     "checksum_off"
                 } else {

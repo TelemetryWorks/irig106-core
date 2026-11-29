@@ -93,6 +93,7 @@ jobs:
           python3 scripts/test_whole_resources.py
           cargo +"$RELEASE_RUST_VERSION" test -p irig106-core --test whole --locked maximum_setup_fits_default_h_and_b -- --ignored --exact
           cargo +"$RELEASE_RUST_VERSION" test -p irig106-core --test protected --locked default_held_max_setup_then_max_packet_is_admitted -- --ignored --exact --test-threads=1
+          cargo +"$RELEASE_RUST_VERSION" test -p irig106-core --test protected --locked fragmented_copy_out_then_maximum_frame -- --ignored --exact --test-threads=1
           cargo +"$RELEASE_RUST_VERSION" test -p irig106-core --example ordered --locked
           cargo +"$RELEASE_RUST_VERSION" build -p irig106-core --example ordered --locked
           python3 scripts/test_ordered_example.py target/debug/examples/ordered

@@ -556,5 +556,6 @@ actual workspace charged. Caller-lowered 256 MiB refuses that transfer but leave
 the complete reader packet intact; it still protects next-frame capacity after
 returning it. This is not an all-retention, OS-memory or payload-conformance promise.
 Tmats setup copy-out remains in its own ledger. See [accounting](verification-v03-reserve.md)
-and [integration/CI scope](verification-v03-reader.md); broad concurrent/session
-qualification and release reconciliation remain later slices.
+and [integration/CI scope](verification-v03-reader.md); concurrent/session
+[qualification](verification-v03-qualification.md) follows; full candidate/release
+reconciliation remains slice 6.

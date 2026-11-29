@@ -28,6 +28,12 @@ the owning-reader integration follows in slice 4 with separate evidence below.
 | L2-RDR-003 | L2-RES-003, L2-HOT-008 | Own reader buffer/workspace; default R=ceil(H/BLOCK_BYTES) charged blocks. No credit wait within R. Atomic zero-copy transfer into prepaid receivers preserves R/workspace and refuses unchanged; no holder accounts. Protected source copies count source in R, new bytes in C. |
 | L3-RDR-003 | L2-RDR-003 | Pointer-exact transfer/reuse; zero warm allocations; C-saturated next-frame progress; positioned lowered-R refusal with explicit drain/chunks; empty/recovery/tail/source-change/probe/Interrupted/cancel/deadline behavior. Real held 128 MiB + next 128 MiB at default B=320 MiB, plus typed transfer refusal at lowered 256 MiB. Execute full-size pair on Linux/macOS/Windows and Windows i686; isolated 64-bit pair ceiling 288 MiB, extra touched 64 MiB control must fail. |
 
+0.3 qualification trace:
+
+| ID | Parent / oracle | Qualification clause |
+| --- | --- | --- |
+| L3-QUAL-003 | L2-RDR-003, L2-MEM-003, L2-HOT-008 | Gated four-worker zero-warmed-allocation reuse, cancellation with held DATA, 600-fragment bounded copy-out then real max-frame admission (64-bit OSes/i686), near-B touched 336 MiB RSS/commit stress plus rejected touched-32-MiB control, informational actual protected/legacy reader comparison. See [scope/remaining limits](verification-v03-qualification.md). |
+
 0.2.0 release-candidate scope includes all planned whole-packet features while
 preserving the 0.1 capture contract. [The coverage audit](coverage-0.2.md) maps
 every core L1/L2/L3 row to implementation, tests and scoped evidence, and records

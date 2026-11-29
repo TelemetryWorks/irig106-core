@@ -121,6 +121,100 @@ fn main() -> Result<(), Box<dyn StdError>> {
         },
     )?;
     let mut buf = PacketBuf::new(pool.clone())?;
+    if case == "budget-stress" {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicU32, Ordering},
+        };
+        struct BudgetSource {
+            current: Synthetic,
+            stage: u8,
+            small: Arc<AtomicU32>,
+        }
+        impl Read for BudgetSource {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                if out.is_empty() {
+                    return Ok(0);
+                }
+                loop {
+                    let n = self.current.read(out)?;
+                    if n > 0 {
+                        return Ok(n);
+                    }
+                    self.stage = self.stage.saturating_add(1);
+                    let p = match self.stage {
+                        1 => 63 * MIB as u32,
+                        2 => self.small.load(Ordering::Acquire),
+                        3 => DEFAULT_HARD_LIMIT,
+                        _ => return Ok(0),
+                    };
+                    self.current = Synthetic {
+                        p,
+                        count: 1,
+                        kind: 1,
+                        next: None,
+                        pos: 0,
+                    };
+                }
+            }
+        }
+        let small = Arc::new(AtomicU32::new(28));
+        let mut reader = ProtectedReader::stream(
+            BudgetSource {
+                current: Synthetic {
+                    p: 64 * MIB as u32,
+                    count: 1,
+                    kind: 1,
+                    next: None,
+                    pos: 0,
+                },
+                stage: 0,
+                small: small.clone(),
+            },
+            WholePolicy::new(),
+            pool.clone(),
+            ReserveLimits::default(),
+        )?;
+        let mut copies = Vec::with_capacity(4);
+        checkpoint("cold", &pool)?;
+        reader.next_packet(deadline())?;
+        for _ in 0..2 {
+            copies.push(reader.packet().unwrap().coalesce_until(deadline())?);
+        }
+        reader.next_packet(deadline())?;
+        copies.push(reader.packet().unwrap().coalesce_until(deadline())?);
+        let s = reader.stats()?;
+        assert_eq!(s.idle_blocks, 0);
+        let workspace = s.used_bytes - s.reader_bytes - s.general_bytes;
+        let remainder = s.budget_bytes - s.reserved_bytes - workspace - s.general_bytes;
+        let p = (remainder - std::mem::size_of::<CoalescedPacket>()) / 4 * 4;
+        assert!((28..MIB).contains(&p));
+        small.store(p as u32, Ordering::Release);
+        reader.next_packet(deadline())?;
+        copies.push(reader.packet().unwrap().coalesce_until(deadline())?);
+        reader.next_packet(deadline())?; // C stays full while the complete R arrives.
+        let s = reader.stats()?;
+        assert_eq!(s.reader_bytes, s.reserved_bytes);
+        assert!(s.budget_bytes - s.used_bytes < 4);
+        let touched = copies.iter().map(|p| p.frame().len()).sum::<usize>() + 128 * MIB;
+        assert!(touched > DEFAULT_POOL_BUDGET - MIB);
+        for copy in &copies {
+            assert!(copy.data().iter().all(|&b| b == 0x5a));
+        }
+        assert!(
+            reader
+                .packet()
+                .unwrap()
+                .data_spans()
+                .flatten()
+                .all(|&b| b == 0x5a)
+        );
+        checkpoint("saturated", &pool)?;
+        drop(copies);
+        drop(reader);
+        checkpoint("trimmed", &pool)?;
+        return Ok(());
+    }
     if case == "pair" {
         let mut reader = ProtectedReader::stream(
             Synthetic {

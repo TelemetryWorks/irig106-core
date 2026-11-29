@@ -107,6 +107,11 @@ inspecting or modifying tmats here. Core's selected 320 MiB budget is unchanged.
 
 ## Reviewed slices (one PR per slice; split further if review size requires)
 
+Progress: decision/budget ADRs and slices 2–4 are merged (#36–#39). Slice 5
+[qualification](verification-v03-qualification.md) follows; after its review/merge,
+only slice 6 candidate reconciliation remains. Qualification does not grant release
+approval or erase the scoped limits recorded below.
+
 | Slice | Scope | Acceptance evidence |
 | --- | --- | --- |
 | 1 — this decision/plan PR | Verbatim ADR first, revised scope, budget comparison flagged to owner. | Docs/links/arithmetic checks only; old records preserved, no runtime claims. |
