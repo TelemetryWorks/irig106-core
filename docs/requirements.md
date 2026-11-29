@@ -87,7 +87,9 @@ and L2-CAP-002, but qualify each verification reference with `@capture-0.1` or
 `L2-IO-002@whole-0.2`). These are mode-qualified trace keys, not new obligations.
 Existing unqualified 0.1 evidence applies only to `@capture-0.1`; whole-packet
 evidence must explicitly identify `@whole-0.2`. No test/RSS result transfers
-credit across modes merely because the canonical ID is shared.
+credit across modes merely because the canonical ID is shared. New owning-reader
+verification is qualified `@protected-0.3` (L2-RDR-003 and its specific oracles);
+shared underlying clauses receive only their explicitly exercised mode credit.
 
 Current B=320 MiB fits maximum 128 MiB block storage and an explicit contiguous
 copy when other owners leave room. Contiguous/coalesced storage needs old+new

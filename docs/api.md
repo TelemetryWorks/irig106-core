@@ -509,7 +509,7 @@ primary parsing and provisional/omitted input do not create complete observation
 The shared value constructor itself performs no validation, and caller-mutated
 metadata or independently constructed facts do not inherit core's checks.
 
-### Credit inventory and staged reserve accounting (0.3 slice 3)
+### Credit inventory and protected reader (0.3)
 
 PacketBuf::credits() and CoalescedPacket::credits() return non-exhaustive
 CreditInventory: valid frame/DATA bytes, pinned payload capacity, lease metadata,
