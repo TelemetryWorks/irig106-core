@@ -84,18 +84,20 @@ limits; one-block R cannot promise arbitrary H-sized frames.
 
 ## Budget and performance choices
 
-The [plan](plan-0.3.md#default-budget-recommendation--owner-decision-requested)
-proposes **256 MiB** for owner review: setup bytes live in tmats's 512 MiB ledger,
-so core does not need to hold max setup plus max reader simultaneously. Approved
-memory A's **320 MiB remains the prior choice until changed by the owner**; its
-reduced-scope justification is an extra future maximum-packet zero-copy admission.
+Owner 2026-11-29 selects **keep 320 MiB** ([ADR 0003](adr/0003-keep-320-mib.md));
+the 256 MiB proposal is not adopted. See [the comparison](plan-0.3.md#approved-default-budget--keep-320-mib)
+for rationale. Setup text is outside core B, so 320 is retained for future
+maximum-packet zero-copy admission and legacy explicit maximum-setup coalescing,
+not because copying setup text requires a larger reader pool.
+
 On reviewed 64-bit 0.2 geometry, R=134,225,920: 256 MiB leaves 134,209,536-W for C
 but is 16,384+W bytes short of another max packet; 320 leaves 201,318,400-W and
 fits that pair with 67,092,480-W spare. Derive future layout charges per target.
 Keeping 320 also makes the existing **legacy** explicit maximum-setup coalescing
 admissible: old blocks plus contiguous payload need 268,443,648 bytes before
 owner metadata/workspace, already 8,192 over 256 MiB. See the plan's owner table;
-setup-copy A does not need this copy, so the 256 recommendation is unchanged.
+setup-copy A does not need coalescing; the owner nevertheless retains the
+320 MiB default. No new copy fallback is authorized.
 
 Core backing is charged once in core B; copied setup text and other tmats-owned
 allocations belong to its separate ledger. Combined accounted bounds are
