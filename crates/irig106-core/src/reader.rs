@@ -79,6 +79,18 @@ pub struct Packet {
     /// Rejected byte positions skipped before this packet.
     pub recovered_bytes: u64,
 }
+impl Packet {
+    /// Copy the nine shared types-0.2 header observations and packet offset.
+    ///
+    /// No allocation or payload copy. Declared DATA length is preserved even
+    /// when body_prefix captured fewer bytes. These facts carry no checksum,
+    /// capture-completeness, admission, edition or trust grade: retain this
+    /// packet's evidence and pass DATA separately to consumers.
+    pub fn packet_facts(&self) -> crate::PacketFacts {
+        self.header.facts_at(self.offset)
+    }
+}
+
 /// Coordinator EOF policy: cut final packets/headers are warnings; unsynced
 /// padding after an established stream is information. The caller grades them.
 /// ```compile_fail,E0004

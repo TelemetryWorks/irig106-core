@@ -1,4 +1,10 @@
-# Core 0.2 API contract
+# Core 0.3 development API contract (types migration)
+
+This slice uses published types 0.2, intentionally breaking public Rtc identity
+from core 0.2. Transport contracts below remain the 0.2 baseline; protected reader
+reserve and the approved 320 MiB default are later work, not implemented here.
+[Migration evidence](verification-v03-types.md) distinguishes this slice from a
+complete 0.3 release candidate.
 
 **Primary and retained capture API:** `Header::parse(&[u8])`, `primary_checksum(&[u8; 24])`,
 `HeaderError`, `PRIMARY_HEADER_LEN` and re-exported shared `Rtc`. `Header` stores
@@ -38,7 +44,7 @@ Event::Tail { offset, bytes, kind, recovery, .. } // pattern, not construction
 ```
 
 The synchronous std-first adapter sits above pure header/checksum functions.
-The sole dependency is published irig106-types 0.1, default features off;
+The sole dependency is published irig106-types 0.2, default features off;
 no time, TMATS, decode or retired-reader dependency. No supported no_std/alloc
 configuration in 0.2; keep parsing and I/O separate for later consumers.
 
@@ -178,7 +184,7 @@ estimate or severity is assigned. See [migration](migration.md) and its examples
 
 ## Verification and release boundary
 
-The 0.2.0 candidate has complete-only whole delivery, retained capture and explicit
+The retained 0.2 transport baseline has complete-only whole delivery, capture and explicit
 coalescing/drain/chunk modes. See [the full coverage audit](coverage-0.2.md) for
 L1/L2/L3 mappings, tested scopes and outstanding verification. CI checks the exact
 package list, compiled packaged source, runnable inspect/ordered examples, MSRV,
@@ -483,3 +489,21 @@ provisional bytes. Received/offered/acknowledged progress is distinguished;
 Interrupted retries preserve it and WouldBlock is terminal. Deadlines are
 cooperative and cannot preempt blocking I/O/callbacks. See [protocol, inventory
 scope and rollback obligations](streaming.md#explicit-callback-scoped-chunk-delivery).
+
+
+## Types 0.2 PacketFacts adapters
+
+Packet::packet_facts() and PacketInfo::packet_facts() return the same re-exported
+irig106-types 0.2 PacketFacts/Rtc identities. They map byte_offset, primary rtc,
+packet_length, data_length, channel_id, data_type, data_type_version, sequence and
+flags through PacketFacts::new_v1, without normalizing unknown codes or deriving
+an edition. Nine scalar observations only; no allocation or payload retention.
+
+PacketFacts carries **no** capture-completeness, primary/secondary/data-checksum
+result, admission, recovery or trust grade. Keep Packet/PacketInfo evidence and
+DATA ownership separately. Partial capture still reports declared Data Length.
+CoalescedPacket.info().packet_facts() preserves the same observations; it is not
+a second packet. No direct Header/ChunkEnd/DrainReport adapter is exposed here;
+primary parsing and provisional/omitted input do not create complete observations.
+The shared value constructor itself performs no validation, and caller-mutated
+metadata or independently constructed facts do not inherit core's checks.

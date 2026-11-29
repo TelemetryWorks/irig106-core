@@ -57,6 +57,12 @@ class WorkflowContract(unittest.TestCase):
             self.assertIn(command, source)
             self.assertLess(source.index(command), package)
 
+    def test_types_adapter_runs_on_msrv_before_candidate_packaging(self):
+        source = self.jobs["build"]
+        command = "cargo +1.85.0 test -p irig106-core --test packet_facts --locked"
+        self.assertIn(command, source)
+        self.assertLess(source.index(command), source.index("name: Package and verify packaged source"))
+
     def test_exact_job_permissions_and_dependencies(self):
         expected = {"gate": {"contents: read", "actions: read"}, "build": {"contents: read"},
                     "attest": {"contents: read", "id-token: write", "attestations: write"},

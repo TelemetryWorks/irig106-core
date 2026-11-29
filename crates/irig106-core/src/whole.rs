@@ -36,6 +36,18 @@ pub struct PacketInfo {
     /// Explicit size authorization.
     pub admission: AdmissionEvidence,
 }
+impl PacketInfo {
+    /// Copy shared types-0.2 header observations and byte provenance.
+    ///
+    /// Scalar/Copy, with no allocation or payload retention. PacketFacts has
+    /// no trust, integrity, edition or completeness grade; retain these fields
+    /// separately and borrow DATA from the owning PacketBuf/CoalescedPacket.
+    /// Unknown header codes are never normalized or inferred here.
+    pub fn packet_facts(&self) -> crate::PacketFacts {
+        self.header.facts_at(self.offset)
+    }
+}
+
 /// Explicit successful coalescing evidence, never a new transport observation.
 /// ```compile_fail,E0639
 /// use irig106_core::CoalescingEvidence;

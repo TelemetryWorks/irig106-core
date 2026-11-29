@@ -1,6 +1,12 @@
 # irig106-core
 
-Version 0.2.0 provides structural Chapter 10 packet traversal using the
+Development snapshot **0.3.0-dev.0** migrates the public dependency to published
+irig106-types 0.2 and adds scalar PacketFacts adapters. The protected reader
+reserve and approved 320 MiB default belong to later slices and are **not yet
+implemented**; the existing pool still defaults to 256 MiB. No release is authorized.
+See [migration evidence](docs/verification-v03-types.md).
+
+Retained transport APIs provide structural Chapter 10 traversal using the
 106-24R1 Chapter 11 layout. It retains the bounded DATA-prefix reader and adds
 whole-packet ownership, explicit admission evidence and optional coalescing,
 drain and callback-scoped chunks. Payload interpretation stays downstream.
@@ -21,13 +27,13 @@ retain recovery uncertainty. Observe complete PacketInfo once on the ordered
 path; chunk/drain results are distinct, never complete-packet inventory input.
 
 The virtual workspace has one library at crates/irig106-core, Rust edition 2024,
-MSRV 1.85 and Apache-2.0. Published `irig106-types ^0.1` (default features off,
-locked to 0.1.0) supplies `Rtc` and is the sole dependency. **Core 0.2 does not
-require types 0.2.** No no_std/alloc, payload decoding or full conformance claim.
+MSRV 1.85 and Apache-2.0. Published `irig106-types ^0.2` (default features off,
+locked to 0.2.0) supplies the shared `Rtc`/`PacketFacts` and is the sole dependency.
+This is a breaking core 0.3 development step; core 0.2 used types 0.1. No no_std/alloc, payload decoding or full conformance claim.
 
 - [Requirements](docs/requirements.md) and [0.2 coverage audit / open limits](docs/coverage-0.2.md)
 - [API contract](docs/api.md), [migration](docs/migration.md), [ordered/streaming consumers](docs/streaming.md)
-- [Design](docs/design-0.2.md), [seed provenance](docs/provenance.md), [release notes](docs/releases/v0.2.0.md)
+- [Design](docs/design-0.2.md), [seed provenance](docs/provenance.md), [0.2 historical notes](docs/releases/v0.2.0.md)
 - [Organization contributor guidance](https://github.com/TelemetryWorks/.github/blob/main/CONTRIBUTING.md)
 
 Light local checks (Python 3, Rust; no Python dependencies):
@@ -49,7 +55,9 @@ not a general memory guarantee; RSS sees touched resident pages, not unwritten
 reserved capacity. See the [coverage audit](docs/coverage-0.2.md).
 
 The [Trusted Publishing pipeline](docs/RELEASING.md) qualifies and verifies the
-0.2.0 candidate and unsigned publish path, retaining the pinned published 0.0.1
-known-good fixture. Preparing this version does not authorize publication.
+development candidate and unsigned publish path, retaining the pinned published 0.0.1
+known-good fixture. Development-version gate findings for missing final dated release records are
+expected until the later candidate-preparation slice; a PR dry run is not release
+readiness. Preparing this version does not authorize publication.
 Tagging, signing, crates-io approval and publication require the owner's release
 decision; no local token upload or settings change is part of this PR.

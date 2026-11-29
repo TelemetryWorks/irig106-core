@@ -266,6 +266,12 @@ fn mixed_ordinary_frames_allocate_zero_after_warmup_case() {
             Some(WholeEvent::Packet)
         ));
         assert_eq!(buf.frame_spans().count(), 1);
+        let facts: irig106_types::PacketFacts = buf.info().unwrap().packet_facts();
+        assert_eq!(
+            facts.packet_length(),
+            buf.info().unwrap().header.packet_length()
+        );
+        std::hint::black_box(facts);
     }
     buf.clear();
     let count = ALLOCATIONS.with(|c| c.replace(None).unwrap());

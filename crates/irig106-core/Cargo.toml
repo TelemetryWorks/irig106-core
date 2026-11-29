@@ -10,4 +10,4 @@ readme = "README.md"
 publish = ["crates-io"]
 
 [dependencies]
-irig106-types = { version = "0.1", default-features = false }
+irig106-types = { version = "0.2", default-features = false }

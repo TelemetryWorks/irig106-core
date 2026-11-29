@@ -1,5 +1,16 @@
 # Core requirements: retained capture and 0.2 delivery
 
+**0.3 development overlay:** owner 2026-11-29 authorizes one published types ^0.2
+public vocabulary in place of 0.2's types ^0.1; see [slice evidence](verification-v03-types.md).
+The rows below retain their 0.2 mode-specific verification history. New
+L2-TYP-003 / L3-TYP-003 trace this breaking dependency/adaptation step; approved
+320 MiB / protected-reader work remains later slices, not earned by these tests.
+
+| ID | Parent / oracle | 0.3 type-migration clause |
+| --- | --- | --- |
+| L2-TYP-003 | L1-CORE-001, L1-CORE-007 | One registry types ^0.2 dependency, defaults off, shared public Rtc/PacketFacts. Packet/PacketInfo adapters preserve all nine scalar header/offset observations without allocation, payload copying or inferred trust/edition. Keep capture/integrity/admission evidence separate. |
+| L3-TYP-003 | L2-TYP-003 | Independent literal header and raw-flag matrix, capture/whole/coalesced identity, declared length despite partial capture, full u32 lengths/u64 offset, zero warmed adapter allocations, MSRV consumer fixture and verified archive/registry boundary. |
+
 0.2.0 release-candidate scope includes all planned whole-packet features while
 preserving the 0.1 capture contract. [The coverage audit](coverage-0.2.md) maps
 every core L1/L2/L3 row to implementation, tests and scoped evidence, and records
