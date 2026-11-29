@@ -1,224 +1,131 @@
-# Core 0.3 reviewed-slice plan
+# Core 0.3 revised plan: types 0.2 and a protected reader reserve
 
-Owner decision: [ADR 0001, verbatim](adr/0001-core-0.3-reader-reserve.md), accepted
-2026-11-29. Direction: option 5, memory A, types 0.2. This plan proposes the
-engineering detail/tests for review; no implementation, current defaults,
-manifest or publishing settings change in this PR. The [design](proposal-0.3.md)
-retains the zero-copy hand-off, precharged descriptors and credit invariants.
+Owner **setup copy A**, 2026-11-29: [ADR 0002, verbatim](adr/0002-setup-copy-a-core-0.3-scope.md).
+This supersedes the option-5 implementation scope in historical
+[ADR 0001](adr/0001-core-0.3-reader-reserve.md). Core now implements only the
+breaking public types migration and **option 2**, a protected reader reserve
+with observable per-buffer credits. Per-holder ceilings/accounts/slot registries
+and setup headroom S are **future options, not core 0.3 work**. No source,
+manifest, default, release-note or publishing-setting change in this docs PR.
 
-**Completeness blocker — owner decision required:** this plan's single-packet
-proof does not cover multi-packet setup records. The section below records the
-counterexample and choices; no default fragment/slot limit or copy permission is
-silently added. ADR 0001 is unchanged. Do not expose a default no-refusal session
-API until this is resolved and both single-packet and fragmented oracles pass.
+## Setup fragmentation: resolved at the tmats boundary
 
-## Binding acceptance boundary
+Tmats copies **setup text only** into its own admitted document/ledger storage;
+this is a tmats-side amendment to ADR-0036, not permission to copy other payloads.
+It consumes/releases each core packet/chunk instead of retaining one 512 KiB
+block and slot per setup fragment. The 600-small-fragment counterexample remains
+conforming input; it is not hidden behind a fragment cap or called abnormal.
 
-Core 0.3 defaults B to **335,544,320 bytes (320 MiB)**, H to 134,217,728 (128 MiB).
-One maximum held setup **record, possibly spanning multiple packets**, and the
-next maximum packet must be admitted at defaults,
-without a holder byte/slot refusal, replacement-buffer allocation, eviction/copy
-of the held setup, reserve theft or waiting on holders. Smaller ordinary setups
-must work too. Refusal is not an acceptable default workaround for this case;
-abnormal input and explicitly caller-lowered limits retain typed refusal paths.
-The owner has not authorized changing payload meaning or publishing anything.
+Tmats can use existing explicit chunk delivery or per-frame DATA views; it must
+stage/rollback provisional output, bound document/fragment metadata, and respect
+its own ledger. Core does not parse/assemble TMATS or claim complete facts from
+provisional reports. No tmats code/ADR is edited here; that agent must record the
+setup-only override and types 0.2/core 0.3 prerequisite update. Future zero-copy
+holder accounting is documented in [the design](proposal-0.3.md), not implemented.
 
-The standard-profile promise bounds retained setup storage to **one setup record
-at a time**, not one packet; another frame may be in flight. Replacing setup
-returns the old held setup before handing off the new one. Recording conformance alone cannot
-bound arbitrary caller-retained histories/copies; do not mislabel conforming
-input as abnormal to excuse a broken default profile. Operational source errors,
-cancellation and allocation/OS failures are separate from capacity refusals.
+Core B and tmats's **512 MiB owned ledger** are disjoint. Copied setup text is
+charged in tmats; temporary core input remains core-owned. Future retained core
+buffers are attributed but never added again to tmats-owned bytes. Neither pool
+accounting nor the sum is a process-RSS guarantee; runtime/source overhead is extra.
 
-## Blocking record-fragmentation decision
+## Default-budget recommendation — owner decision requested
 
-106-24R1 Chapter 11 §11.2.7.2 states: "A single setup record may span multiple
-consecutive packets" ([Chapter 11](https://www.trmc.osd.mil/wiki/download/attachments/335389015/chapter11.pdf?api=v2)).
-The review identifies tmats ADR-0025 record assembly and ADR-0036 zero-extra-copy
-retention. A record's DATA bytes do not determine the number of pinned blocks or
-fragment slots. With the selected per-packet 512 KiB storage, its charge is:
+**Recommend keeping 256 MiB with R for the reduced setup-copy scope.** Raising B
+is no longer necessary to hold setup text in core. The previous 320 MiB choice
+has not been silently revoked: owner confirmation is required to adopt 256 MiB
+for 0.3. Current 0.2 constants are unchanged. Types migration can proceed while
+this choice is reviewed; reserve/default acceptance must name the chosen value.
 
-```text
-F = packet fragments retained for one record
-K = sum_i ceil(PacketLength_i / BLOCK_BYTES) * charged_block_unit
-    // plus any retained-fragment charges not already in W
-W includes all F precharged fragment slots/descriptors and record control
-S must cover K, not just record DATA bytes or one packet's charge
-```
+Illustrative **reviewed 0.2 64-bit geometry**, not a hard-coded 0.3 layout:
+Q=524,288, charged UNIT=524,320; H=134,217,728 uses 256 blocks, so R=134,225,920.
+Let W include all fixed/registered workspace; non-reader credits C must satisfy
+W+R+C <= B. Derive actual 0.3 charges per target before selecting defaults.
 
-On the reviewed 64-bit 0.2 layout, UNIT=524,320. For 4 KiB of setup text per
-fragment (framing/control overhead still leaves each packet below one block):
+| B | R only: general allowance B-R-W | One future 128 MiB zero-copy packet q=R retained, plus R and W |
+| --- | ---: | --- |
+| 256 MiB = 268,435,456 | 134,209,536 minus W | Short by **16,384 + W bytes**: hand-off must refuse without consuming R; reader itself still progresses. |
+| 320 MiB = 335,544,320 | 201,318,400 minus W | Fits, leaving **67,092,480 minus W bytes**. Justification for keeping 320: capacity for one future maximum-packet zero-copy hand-off, plus useful general headroom. |
 
-| Record | Setup text bytes | Charged retained blocks | Plus maximum reader R (before W) |
-| --- | ---: | ---: | ---: |
-| 256 fragments | 1,048,576 | 134,225,920 | 268,451,840 (fits 320 MiB before W) |
-| 600 fragments | 2,457,600 | 314,592,000 | 448,817,920 (**exceeds 335,544,320**) |
+Under either B, one maximum reader packet plus bounded W fits independently of
+holder return. Setup text up to 128 MiB is in the separate tmats ledger, not C.
+256 therefore supports the reduced TMATS path; 320 buys extra **future holder
+admission**, not a stronger reserve guarantee. A reserve prevents holder-caused
+reader stalls; it cannot make arbitrary retention fit or promise every hand-off
+succeeds. Proposed combined accounted caps are 256+512=**768 MiB** or
+320+512=**832 MiB**, plus external overhead. Neither is one 512 MiB process cap.
 
-These are conforming-fragmentation counterexamples identified in review, not
-abnormal input or caller-lowered limits. At least 256/600 slots respectively
-would be needed by the proposed per-fragment hand-off. Changing one slot to 600
-alone does not fix the charged-capacity failure. Larger packets can occupy
-multiple blocks, so a fragment-count limit alone is also not a byte-charge proof.
-No sufficient default F_max/K_max for the owner's entire conforming-record scope
-has been established. Raising B alone does not derive those bounds from DATA.
+## Reserve contract (option 2; API sketch in the design)
 
-An explicit owner choice is needed before claiming completeness:
+- Register the reader's reusable PacketBuf, descriptors, read-ahead/scratch and
+  R before general retention. W_reader remains protected; no replacement buffer
+  constructor can be required after hand-off. Use caller-prepared empty receiver
+  storage for optional lease transfer, not a new core holder-slot service.
+- Actual usage is W+A+C+I <= B. Reader entitlement is R; A is its current usage.
+  General headroom is B-W-max(R,A)-C, with checked arithmetic. Idle backs R first;
+  copying can reclaim only excess general idle. R is virtual entitlement, never
+  preallocation from untrusted Packet Length. Preserve fallible receive growth.
+- Admission/transfer atomically preserves R under the pool lock. No per-holder
+  quotas, holder IDs, account fairness or S reservation. Consumers sum per-buffer
+  snapshots for their own limits; snapshots are diagnostic, not allocation grants.
+- A successful transfer into a prepared receiver must leave the reader's buffer/
+  workspace ready for its next admitted frame. A refused transfer leaves the
+  complete reader packet intact; no automatic copy/chunk/drain/drop. The reader
+  does not wait for holder credits for frames with charged need <= R.
+- Preserve **L2-COA-010 / L3-BUD-008 (#28)** in legacy mode: only block-credit
+  waiters gate copying; WouldBlock does not evict idle; queued assembly permits
+  do not gate copies. Session-incompatible legacy/second-reader assembly gets a
+  typed policy conflict; constructors/coalescing cannot invade R. Deadlines and
+  cancellation remain cooperative, not preemption of blocking I/O or OS failure.
 
-| Choice | Required decision and consequence |
-| --- | --- |
-| A — bounded retention profile | Approve explicit default F_max, K_max and prepaid metadata/slot bounds with W+R+K_max <= B (plus promised other retention). This **narrows** the original no-refusal condition: conforming records beyond the profile may refuse and must be labelled outside-profile, never abnormal input. Keep zero-copy; a new owner decision/ADR is required. |
-| B — explicit setup copy-out | Authorize copying/assembling DATA into a separately budgeted document, e.g. existing chunk delivery, with metadata bounded independently of fragment count. This overrides ADR-0036's zero-extra-copy choice. It can remove per-packet retained-block amplification; full admission/ledger proof and tests are still required. No automatic fallback is authorized. |
-| C — different zero-copy retention layout | Authorize a separate packing/direct-final-storage design. Prove block and metadata bounds for fragmented records, one-piece/hot-path interactions and reserve accounting. A slab/size-class label alone is not a proof; no mechanism is selected or implemented here. |
+## Reviewed slices (one PR per slice; split further if review size requires)
 
-The required default profile is therefore **unresolved**, specifically its fragment
-slot count, descriptor capacity and aggregate charged-capacity bound. Do not
-invent F_max/K_max or pretend the DATA limit supplies them. The following envelope
-remains useful but must use the owner-approved record bound/layout, not S equal
-to one maximum packet. Slice 4 and default-guarantee acceptance are blocked on this
-choice; routine inventory primitives cannot discharge it.
-
-## Proposed default admission profile (review before implementation)
-
-R covers the maximum next frame's rounded blocks/leases; W includes protected
-reader workspace and precharged holder descriptors. The eventual default record
-holder needs **F_max fragment slots**, sufficient per-slot/aggregate descriptor
-capacity, and a **K_max retained-charge bound** selected/proven after the decision
-above. One reusable slot is insufficient for a multi-packet record. Defaults must
-pass positive tests without test-specific raised limits; none are chosen here.
-The profile holds one record, potentially many HeldPackets. Additional holders
-are explicit caller registrations within the general allowance, never competition
-for S. Construction must account all slot/descriptor storage fallibly in W.
-
-R alone is insufficient if other holders can consume all B-W-R. Protect setup
-headroom S inside the non-reader side, with S covering the **entire record's K_max**.
-Let C_s be setup-held credits and C_o other live/copy credits. The existing
-actual-use check still applies; additionally enforce this admission envelope:
-
-```text
-W + max(R, A) + max(S, C_s) + C_o <= B
-free_for_other = B - W - max(R, A) - max(S, C_s) - C_o   // checked
-```
-
-This is the proposed mechanism for the owner's no-refusal constraint, not an
-extra quotation of the owner. It prevents ordinary first-come holders/copies or
-late workspace registration from stealing setup admission. Reader-backed idle
-is protected first, then unused setup headroom; only excess general idle is
-reclaimable by general copies. S is an entitlement, not payload preallocation.
-All slots/workspace are charged before retention; no per-packet descriptor growth.
-Other holder caps remain ceilings/first-come within their general allowance,
-not reservations. Optional extra copies/history are not the selected zero-copy
-standard profile; admission must report their real requested working set and
-never silently spend R/S. No automatic copy/chunk/drain or forced live eviction.
-
-The single-packet necessary check is not the fragmented-record bound: on the
-reviewed 64-bit 0.2 geometry, two 128 MiB frames cost 268,451,840 bytes
-before W; 320 MiB leaves 67,092,480 bytes before workspace for the general side.
-Do not hard-code that layout: derive R/S/W from actual 0.3 charges on each target,
-including new attribution metadata, and prove the default W+R+S <= B. Defaults
-must include enough slot/byte headroom, not simply increase the B constant.
-
-Core B and tmats's 512 MiB owned ledger stay disjoint: held core backing is
-charged once in core, attributed but not added to tmats-owned bytes. The proposed
-combined accounted bound is now **320+512 = 832 MiB**, plus external overhead;
-it is not a 512 MiB process cap. No tmats repository is changed by this plan.
-
-## Slices (one independently reviewed PR each)
-
-Each PR reports its exact head/checks, then freezes for review and owner merge;
-no force push, merge/tag/publication or protection bypass by this maintainer.
-Aim for about 300–600 lines; split implementation if necessary without deferring
-an exposed API's essential safety/acceptance test. Keep CI/CodeQL job names intact
-and satisfy required Analyze jobs/code-scanning merge rules. Heavy checks run in
-bounded GitHub CI; light focused local checks, normally two build jobs.
-
-| Slice | Scope | Required evidence before that slice can be accepted |
+| Slice | Scope | Acceptance evidence |
 | --- | --- | --- |
-| 1 — decision and plan (this PR) | Verbatim ADR first, then owner-aligned design/defaults/slices. | Docs/links/accounting examples checked; no runtime or default-change claim. |
-| 2 — credit inventory and geometry | Per-buffer inventory/internal attribution; derive all byte charges; raise the 0.3 default B to 320 MiB, preserve H. | Independent exact/overflow/32-bit accounting, actual new default value, lazy zero-payload construction. Update legacy default-coalescing expectations for larger B; keep an explicit 256 MiB lowered-budget negative oracle. No public session-progress claim yet. |
-| 3 — prepaid holder storage | Bounded accounts/fragment slots, metadata and block-descriptor reuse, zero-copy lease transfer with reader buffer preserved. Default slot geometry waits for the owner decision; stage incomplete session integration privately. | L2-HOT-008: O(1) unretained counter work under existing locks, no new lock/allocation; one hand-off lock. Atomic success/refusal leaves source intact, exact Drop/cancel accounting, zero warmed per-packet allocation and no replacement buffer; fragmented slot reuse. |
-| 4 — enforced session and standard profile | Exclusive reader lane/R, protected W and setup headroom S, other-holder envelope, all constructor/legacy/coalescing paths. Expose the complete session API only with its guarantee. | **Mandatory single-packet and fragmented-record positive oracles below**, full general-side contention, idle/post-state invariants, L2-COA-010 / L3-BUD-008 (#28 legacy fairness versus session policy conflicts), bounded completion without holder returns. Owner fragmentation decision first; no deferral of either positive oracle. |
-| 5 — qualification and integration stress | Reader/holder/pool reuse, coalescing, errors, deadlines/cancel and inventory integration; resource/performance controls. | L2-HOT-008: existing zero-warmed-allocation and four-worker burst tests, O(1) unretained counter/lock cost; exact recovery/tails; isolated RSS/Windows commit controls; execute the full-size default pair on Windows i686; read_strategy_bench informational, unchanged job names and no timing gate. |
-| 6 — types 0.2 public migration | Adopt one published registry types ^0.2, defaults off; migrate public Rtc and reviewed PacketFacts adapter/coverage semantics. | Frozen schema, no guessed/lossy facts, consumer shared-type fixtures on MSRV, semver check from core 0.2 showing the intentional break, registry-only verified package. Complete-packet facts never fabricated from provisional chunk/drain reports. |
-| 7 — candidate reconciliation | Requirements/API/migration/full coverage audit, version/lock, dated changelog/identical notes, package and org-standard unsigned dry run. | Exact-head CI, CodeQL, archived README/source verification; list any remaining gaps explicitly. Tag/publication stays a separate owner decision. |
+| 1 — this decision/plan PR | Verbatim ADR first, revised scope, budget comparison flagged to owner. | Docs/links/arithmetic checks only; old records preserved, no runtime claims. |
+| 2 — types 0.2 migration | **Start after verified crates.io publication**, separate PR. One registry types ^0.2, defaults off; public Rtc/PacketFacts identity and reviewed structural mapping, with no guessed fields or payload semantics. | Served package checksum/version/yank status and sparse-index visibility; MSRV/consumer identity fixtures; intentional 0.2->0.3 semver break; package verification. No dependency on the pending B choice. |
+| 3 — reserve accounting primitives | Per-buffer credits, protected/general aggregate classes, geometry and workspace/idle preflight; no holder accounts. Stage incomplete reader integration privately. | Independent exact-fit/overflow/32-bit checks, returned/cancelled credits, no constructor/coalescing bypass; L2-HOT-008 O(1) extra counter work under existing locks, no unretained allocation/new lock. Budget default only after owner choice. |
+| 4 — protected reader integration | Own/reuse reader buffer, prepaid receiver transfer, source/recovery/error semantics, non-waiting reader reserve guarantee. | Full-size reader tests with other credits saturated; successful hand-off/return then next frame without holder returns, negative oversized hand-off leaves source intact; L2-COA-010/L3-BUD-008 legacy/session distinctions. No false all-holder-admission promise. |
+| 5 — qualification | Allocation reuse, concurrent holders, cancellation, memory/commit/performance. | Existing zero-warmed-allocation/four-worker tests and read_strategy_bench under L2-HOT-008; informational, no timing gate. Isolated RSS/commit controls, explicit real-size Windows i686 functional oracle, no i686 memory gate. |
+| 6 — candidate reconciliation | Requirements/API/migration/full coverage, version/lock/changelog/notes, package and unsigned Trusted Publishing dry run. | Exact-head CI/CodeQL, archived README/source, no path/git dependency, remaining gaps listed. Separate owner release approval. |
 
-## Required positive oracle 1: default maximum packet pair (necessary, insufficient)
+Aim for roughly 300–600 lines per PR. Report each head/checks and freeze for
+independent review/owner merge. Do not rename CI/CodeQL jobs or bypass required
+Analyze/code-scanning rules. Heavy checks run bounded in GitHub CI; light local
+checks normally use two build jobs. No force push, merge, tag or publish by this
+assignment. The current docs PR is not implementation acceptance.
 
-`default_held_max_setup_then_max_packet_is_admitted` must use actual default
-H/B/session/setup-holder limits, not a test-specific larger cap or descriptor
-count. Generate two independent structurally standard-sized channel0/type01
-setup packets of **134,217,728 bytes each** using scalar streaming source state,
-with byte patterns/offsets known independently. No file-sized source Vec masks
-reader memory. This proves structural memory admission, not TMATS payload validity.
+## Required oracles under the reduced scope
 
-1. Construct the default reader/session/holder with zero touched payload blocks.
-2. Read the first maximum setup, hand off successfully without payload copy or
-   replacement PacketBuf; keep it live and borrowable.
-3. Read the next maximum packet completely while that setup is held, without a
-   holder return or credit wait. Assert complete bytes/evidence, R preserved,
-   used <= B, and no normal-capacity/slot/ceiling refusal.
-4. Verify the first held setup's bytes remain intact. Drop it, then hand off the
-   second using the same precharged slot. Repeat after warm-up with zero scoped
-   descriptor/pool allocations and unchanged reader buffer identity/capacity.
+1. A caller-driver copies one 600-fragment setup record (4 KiB text each) into a
+   separately limited document and releases each core view before requesting the
+   next. Verify independent text/order/record control, bounded core live credits
+   independent of fragment count, and subsequent maximum-frame progress. This is
+   not core TMATS parsing or a new per-holder API; tmats supplies semantic tests.
+2. Default R admits the maximum 128 MiB reader frame while general C fills its
+   permitted allowance. No holder return/credit wait, no touched-R preallocation
+   at construction; each charge/workspace/idle invariant is asserted.
+3. A maximum future held packet plus the next maximum reader frame passes at
+   **explicit B=320 MiB**. It is a default-positive test only if the owner keeps
+   320. At B=256 the same transfer is a typed capacity refusal, reader intact;
+   do not label normal setup copy-out input abnormal or promise that transfer fits.
+4. Test a one-block future zero-copy transfer at either proposed default, receiver
+   reuse with zero warmed allocations, source changes, tails, cancel/deadline,
+   reserve-stealing/coalescing/constructor mutants and exact lower-limit edges.
 
-Also run `default_setup_admission_survives_other_holders_at_ceiling`: fill the
-default general allowance first and repeat admission, so the test kills a design
-that merely raises B but lets other holders steal S. Exact-boundary/lowered-B,
-H, holder cap and slot controls must produce typed refusals while normal defaults
-still pass; do not relax defaults or label this valid case abnormal to pass CI.
+Execute the actual 128 MiB held +128 MiB next-frame B=320 case on Windows i686
+as a separate --ignored --exact --test-threads=1 invocation with watchdogs, as
+well as 64-bit OSes; no reduced-geometry substitution or new i686 RSS gate.
+For that separate pair-only process, propose **288 MiB**, justified by the two
+128 MiB touched buffers plus actual W/runtime margin; a touched extra 64 MiB copy
+must trip it. A separately filled/touched whole-budget stress case can use the
+selected B+16 MiB margin after measurement (272 or 336 MiB), never just virtual
+entitlements. Keep existing capture 32 MiB/whole small-case 12 MiB gates unchanged.
 
-## Required positive oracle 2: default fragmented record
+## Release coordination
 
-After the owner decision, add `default_fragmented_setup_record_is_admitted` using
-the resulting **actual defaults** and one multi-packet record assembled without
-releasing earlier fragments. Verify independent DATA order/bytes/record completion,
-every lease/slot charge, preserved reader buffer, zero warmed allocations and the
-next maximum packet progressing with the complete record still held. Use independent
-start/continuation/end control fixtures for **one record**, not separate records
-or early fragment release. The test driver models record assembly; core must not
-add TMATS content parsing to decide pool admission.
-
-- Include 256 small 4 KiB text fragments (1 MiB record): it exposes the old one-slot
-  assumption. Mixed tiny/multi-block fragments and exact slot/charge boundaries
-  must also be covered; do not rely on DATA size as the capacity oracle.
-- Include the 600-fragment (2,457,600 text bytes) case as a **positive default test
-  if the original all-conforming guarantee is retained**. It cannot pass with
-  the current full-block retention layout/B=320 MiB; a test declaration is not
-  an implementation proof. Until resolved, this is the design counterexample,
-  not a passing or ignored-positive claim.
-- If choice A narrows the guarantee instead, the new ADR must explicitly authorize
-  the fragment/charge bound. Test its default F_max/K_max positive boundary and
-  report conforming beyond-bound cases as outside-profile, never malformed.
-- Run with other general retention at its permitted ceiling to prove S cannot
-  be stolen. No test-specific extra slots/budget, hidden copy, or deferred fragment
-  release may turn an otherwise failing default case green.
-
-## Platform execution and memory sensitivity
-
-Slice 4 explicitly executes the **real-size 128 MiB held + 128 MiB next pair**
-in the existing Windows i686 functional job as a separate ignored-test invocation
-(`--ignored --exact --test-threads=1`), with watchdog-bounded completion. It is not
-replaced by reduced geometry. The same real-size functional oracle runs on the
-64-bit OSes; i686 still gains **no RSS gate**. Fragmented fixtures run functionally
-on i686 too; all geometry/charges are derived per target.
-
-Measure prebuilt isolated core processes; generation/compilation are outside:
-
-| New 0.3 case | Expected touched storage | Proposed ceiling / sensitivity |
-| --- | --- | --- |
-| Pair only, no general retention filled | Two 128 MiB frame buffers plus actual W/runtime; R/S entitlements are not extra touched pages. | Start at **288 MiB**, justified against measured baseline/metadata, not B+16. A temporary extra **64 MiB touched unbudgeted copy must fail this gate**; restore it after proof. If W materially changes, review the evidence instead of silently widening the gate. |
-| General-side stress | Pair plus a genuinely filled/touched permitted general allowance; assert byte counts/accounted usage near B. | **336 MiB = B+16 MiB** only for this separate near-320 MiB working set, with measured process margin. A virtual entitlement alone does not justify the larger ceiling. |
-| Fragmented record | Depends on the owner-selected retention mechanism/charged bound, not DATA alone. | Set a separately reviewed touched-storage ceiling after the design decision; do not reuse 336 MiB to conceal per-fragment amplification. |
-
-Windows also measures commit. Keep capture's 32 MiB and whole small-case 12 MiB
-gates intact. Retain fixed-budget legacy cases and explicit lower-limit controls;
-reconcile the approved larger default, not unrelated assertions. Mutants must
-prove accounting/ceiling sensitivity; no runtime result is claimed by this plan.
-
-## Release and coordination
-
-Order: **types 0.2 -> core 0.3 -> tmats 0.1**. Types schema/publication precedes
-core's registry-only packaging; implementation can overlap. Update tmats ADR-0036
-prerequisites to types 0.2/core 0.3 on adoption, without changing its zero-copy
-choice. This PR records that coordination need, not a cross-repository edit.
-No publication without the owner's go-ahead; approved design/defaults are not an
-approval to tag or publish either core 0.2 or core 0.3.
+**types 0.2 -> core 0.3 -> tmats 0.1** remains the order. Start migration only once
+types 0.2.0 is verified on crates.io, including downloadable matching bytes and
+index visibility; an announcement is not enough. Implementation may overlap,
+but verified release packages resolve published registry dependencies. Tmats
+records setup-copy A / its ADR-0036 setup-text-only amendment on its side.
+Nothing in this plan authorizes publishing either core 0.2 or core 0.3.
