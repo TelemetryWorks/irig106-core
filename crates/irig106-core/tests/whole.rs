@@ -266,6 +266,12 @@ fn mixed_ordinary_frames_allocate_zero_after_warmup_case() {
             Some(WholeEvent::Packet)
         ));
         assert_eq!(buf.frame_spans().count(), 1);
+        let facts: irig106_types::PacketFacts = buf.info().unwrap().packet_facts();
+        assert_eq!(
+            facts.packet_length(),
+            buf.info().unwrap().header.packet_length()
+        );
+        std::hint::black_box(facts);
     }
     buf.clear();
     let count = ALLOCATIONS.with(|c| c.replace(None).unwrap());
@@ -1977,5 +1983,28 @@ fn chunk_transfer_and_deadline_error_allocate_nothing() {
         let count = ALLOCATIONS.with(|c| c.replace(None).unwrap());
         assert_eq!(count, 0);
         assert!(result.is_err());
+    });
+}
+
+#[test]
+fn partial_capture_facts_allocate_nothing() {
+    watchdog(Duration::from_secs(5), || {
+        let mut reader = PacketReader::new(
+            Cursor::new(frame(28, 0, 9, 0)),
+            ReaderLimits::new().with_capture_bytes(2),
+        )
+        .unwrap();
+        let Some(Event::Packet(packet)) = reader.next_packet(|_| 2).unwrap() else {
+            panic!("packet")
+        };
+        assert_eq!(packet.body_prefix.len(), 2);
+        ALLOCATIONS.with(|c| c.set(Some(0)));
+        for _ in 0..32 {
+            let facts: irig106_types::PacketFacts = packet.packet_facts();
+            assert_eq!(facts.data_length(), 4);
+            std::hint::black_box(facts);
+        }
+        let count = ALLOCATIONS.with(|c| c.replace(None).unwrap());
+        assert_eq!(count, 0);
     });
 }

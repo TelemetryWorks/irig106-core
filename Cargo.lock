@@ -4,13 +4,13 @@ version = 4
 
 [[package]]
 name = "irig106-core"
-version = "0.2.0"
+version = "0.3.0-dev.0"
 dependencies = [
  "irig106-types",
 ]
 
 [[package]]
 name = "irig106-types"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f5ddd5baf4fbc4fa5579bd739561274bc5fc9cc36ba50d610b0442cc0635420"
+checksum = "61da023e3fbd8212095e55be1fbff57ee52432870202fdc9a29c42f1c2cf5789"

@@ -2,7 +2,10 @@
 
 The repository uses the **base** [org standard at 2adedc5](https://github.com/TelemetryWorks/.github/blob/2adedc5aaf27b7bafb54ad05a51bc17d89b65d3e/docs/TRUSTED-PUBLISHING.md),
 which retains the fcceb02 requirements, adopted in reviewed PR12.
-The manifest selects the 0.2.0 candidate. Release preparation requires independent exact-head
+The workspace is at 0.3.0-dev.0 during reviewed implementation slices; the
+final 0.3 version/dated notes are deferred to candidate preparation. Development
+PR gate findings for missing final release records do not authorize any tag.
+Release preparation follows the same standard. Release preparation requires independent exact-head
 review, a passing PR dry run and owner merge. After the owner confirms Trusted
 Publisher settings, the coordinator pushes the annotated tag and the owner
 approves crates-io. This document does not authorize tagging, publication,
@@ -11,9 +14,9 @@ re-tagging or replacement of existing registry bytes.
 Identity remains **TelemetryWorks/irig106-core**, **trusted-publishing.yml**,
 environment **crates-io**, workflow name **Trusted publishing**. The virtual
 workspace releases its single library at crates/irig106-core; changing that set
-fails closed until ordering/membership are reviewed. Types 0.1 stays a registry
-dependency, not part of core's release set. Core 0.2 does not require types 0.2;
-Cargo.lock retains published types 0.1.0.
+fails closed until ordering/membership are reviewed. Types stays an external registry dependency, not part of core's release set.
+Core 0.3 development now requires types ^0.2, locked to verified published 0.2.0;
+core 0.2's historical dependency was types 0.1.
 
 The six base jobs are Release gate, Build, Checksums and attestations, Publish
 to crates.io, GitHub release, Verify publication. A seventh read-only job is

@@ -158,6 +158,7 @@ jobs:
         with:
           toolchain: "1.85.0"
       - run: cargo check --workspace --locked
+      - run: cargo test -p irig106-core --test packet_facts --locked
 
   deny:
     name: Dependency policy (cargo-deny)

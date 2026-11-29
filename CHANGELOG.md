@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Core 0.3 development migrates the public Rtc identity to published irig106-types
+  0.2 and re-exports PacketFacts. Packet/PacketInfo scalar adapters preserve nine
+  raw observations without payload copying or inferred trust. This is breaking
+  for direct types-0.1 consumers; reserve/320 MiB implementation is a later slice.
+
 ## [0.2.0] - 2026-11-28
 
 - Add opt-in whole-packet delivery with reusable 512 KiB pooled blocks, borrowed

@@ -83,6 +83,7 @@ jobs:
         run: |
           cargo +"$RELEASE_RUST_VERSION" test --workspace --locked
           cargo +1.85.0 check --workspace --locked
+          cargo +1.85.0 test -p irig106-core --test packet_facts --locked
           cargo +"$RELEASE_RUST_VERSION" clippy --workspace --locked --all-targets -- -D warnings
           cargo +"$RELEASE_RUST_VERSION" fmt --all -- --check
           RUSTDOCFLAGS='-D warnings' cargo +"$RELEASE_RUST_VERSION" doc --workspace --locked --no-deps

@@ -70,6 +70,22 @@ impl Header {
         Ok(header)
     }
 
+    // Scalar header observations only. Public adapters use reader-produced packet
+    // metadata, but PacketFacts itself carries no trust/completeness grade.
+    pub(crate) fn facts_at(&self, byte_offset: u64) -> crate::PacketFacts {
+        crate::PacketFacts::new_v1(
+            byte_offset,
+            self.rtc(),
+            self.packet_length(),
+            self.data_length(),
+            self.channel(),
+            self.data_type(),
+            self.data_type_version(),
+            self.sequence(),
+            self.flags(),
+        )
+    }
+
     /// Original primary bytes, including the stored checksum.
     pub fn as_bytes(&self) -> &[u8; PRIMARY_HEADER_LEN] {
         &self.bytes
@@ -187,3 +203,25 @@ impl fmt::Display for HeaderError {
 }
 
 impl std::error::Error for HeaderError {}
+
+#[cfg(test)]
+mod facts_tests {
+    use super::*;
+    #[test]
+    fn facts_keep_all_length_bytes_and_full_offset_without_packet_allocation() {
+        let mut b = [0u8; 24];
+        b[..2].copy_from_slice(&[0x25, 0xeb]);
+        b[4..8].copy_from_slice(&0x0403_0228u32.to_le_bytes());
+        b[8..12].copy_from_slice(&0x0403_0201u32.to_le_bytes());
+        let sum: u32 = b[..22]
+            .chunks_exact(2)
+            .map(|w| u32::from(u16::from_le_bytes([w[0], w[1]])))
+            .sum();
+        b[22..24].copy_from_slice(&(sum as u16).to_le_bytes());
+        let f = Header::parse(&b).unwrap().facts_at(u64::MAX);
+        assert_eq!(f.byte_offset(), u64::MAX);
+        assert_eq!(f.packet_length(), 0x0403_0228);
+        assert_eq!(f.data_length(), 0x0403_0201);
+        // This internal primitive is not a public complete-packet observation.
+    }
+}

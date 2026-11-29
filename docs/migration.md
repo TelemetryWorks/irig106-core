@@ -146,3 +146,24 @@ locked to 0.1.0. Core uses/re-exports Rtc; types 0.2 is neither required nor in
 this release set. Downstream crates may keep types 0.1, and no cross-repository
 version bump or publication was performed here. See [coverage/open limits](coverage-0.2.md)
 and [the streaming protocol](streaming.md) before choosing a delivery mode.
+
+
+## Core 0.3 development: public types 0.2 migration
+
+This slice changes the only registry dependency to irig106-types ^0.2, default
+features off, locked to verified 0.2.0. Public Rtc (including Header::rtc()) now has
+that crate identity; update downstream direct types dependencies together. A types
+0.1 Rtc and a types 0.2 Rtc are distinct even when bytes match. Prefer the shared
+core re-export or a consistent types ^0.2 dependency, not implicit casts/conversion.
+
+Use Packet::packet_facts() or PacketInfo::packet_facts(), then pass &PacketFacts
+and separately borrowed DATA to tmats/validator. The adapter preserves all nine
+raw observations and packet-sync offset, including unknown type/version/flags.
+It allocates/copies no payload and retains no owner; captured prefixes do not
+change facts.data_length(). Keep integrity/admission/recovery and capture coverage
+explicitly alongside facts. Coalesced metadata uses the same adapter; avoid double
+inventory. No completed facts adapter is added for provisional chunks or drains.
+
+This is 0.3.0-dev.0, not a release candidate or a completed reserve implementation.
+The approved 320 MiB default and protected reader arrive in later reviewed slices;
+current pool behavior remains the 0.2 baseline. See [this slice's evidence](verification-v03-types.md).

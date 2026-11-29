@@ -1,9 +1,18 @@
 # irig106-core
 
-irig106-core 0.2.0 supplies structural Chapter 10 traversal using the 106-24R1
+Development snapshot **irig106-core 0.3.0-dev.0** supplies structural Chapter 10 traversal using the 106-24R1
 Chapter 11 layout. The library is safe, std-only Rust (edition 2024, MSRV 1.85).
-Its sole dependency is irig106-types ^0.1 with default features off, including
-re-exported Rtc. No types 0.2 release is required.
+Its sole dependency is published irig106-types ^0.2, defaults off, including
+shared re-exported Rtc and PacketFacts. This intentionally changes public type
+identity from core 0.2. Protected-reader reserve / approved B=320 MiB are later
+slices, not implemented by this migration; the current pool remains B=256 MiB.
+No development-version publication is authorized.
+
+Packet::packet_facts() and PacketInfo::packet_facts() copy nine scalar primary
+observations and byte offset, with no allocation/payload copy. Declared DATA length
+is preserved even if capture was partial. Facts carry no checksum/trust/edition/
+completeness grade: keep evidence separately and borrow DATA from its owner.
+CoalescedPacket.info() exposes the same adapter; inspect that transport packet once.
 
 Header::parse validates the 24-byte primary sync/checksum/basic lengths; a header
 alone does not establish a complete packet. PacketReader/ReaderLimits preserve
@@ -53,10 +62,11 @@ continuity/loss. Pool B excludes caller queues/output and inspection maps, which
 need separate bounds. Ordinary returns retain the warmed set under B; large
 returns/explicit pressure trim target eight idle blocks.
 
-See the release-pinned [API](https://github.com/TelemetryWorks/irig106-core/blob/v0.2.0/docs/api.md),
-[migration](https://github.com/TelemetryWorks/irig106-core/blob/v0.2.0/docs/migration.md),
-[streaming protocol](https://github.com/TelemetryWorks/irig106-core/blob/v0.2.0/docs/streaming.md)
-and [requirements/coverage audit](https://github.com/TelemetryWorks/irig106-core/blob/v0.2.0/docs/coverage-0.2.md).
+Links target the planned stable v0.3.0 and will be reconciled before release.
+See the [API](https://github.com/TelemetryWorks/irig106-core/blob/v0.3.0/docs/api.md),
+[migration](https://github.com/TelemetryWorks/irig106-core/blob/v0.3.0/docs/migration.md),
+[streaming protocol](https://github.com/TelemetryWorks/irig106-core/blob/v0.3.0/docs/streaming.md)
+and [requirements/coverage audit](https://github.com/TelemetryWorks/irig106-core/blob/v0.3.0/docs/coverage-0.2.md).
 The inspect and ordered examples demonstrate bounded consumers. Linux/macOS/Windows
 memory probes and i686 functional tests provide scoped regression evidence, not
 a general memory guarantee. RSS only sees resident touched pages. No payload

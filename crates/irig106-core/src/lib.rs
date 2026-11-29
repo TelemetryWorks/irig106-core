@@ -6,6 +6,9 @@
 //! coalescing, drain and provisional callback chunks never happen as fallback.
 //! Typed completion/recovery, secondary evidence, bounded inventory and sequence
 //! comparisons do not interpret payloads or establish full recording conformance.
+//! Shared types-0.2 [`Rtc`] and [`PacketFacts`] cross consumer boundaries.
+//! [`Packet::packet_facts`] / [`PacketInfo::packet_facts`] copy scalar header
+//! observations, not payloads or integrity/trust/completeness grades.
 //!
 //! A payload consumer can request a bounded prefix and check completeness before
 //! decoding. The following independent frame declares four DATA bytes:
@@ -35,6 +38,8 @@
 //! assert!(matches!(event, Some(WholeEvent::Packet)));
 //! assert_eq!(packet.contiguous().unwrap(), &bytes);
 //! assert_eq!(packet.data_spans().next().unwrap(), &[1,2,3,4]);
+//! let facts: irig106_types::PacketFacts = packet.info().unwrap().packet_facts();
+//! assert_eq!((facts.packet_length(), facts.data_length()), (28, 4));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -58,7 +63,7 @@ pub use inspection::{
     InspectionLimits, Presence, PresenceFacts, ScanStatus,
 };
 pub use integrity::{DataChecksumState, PacketRanges, SecondaryIntegrity};
-pub use irig106_types::Rtc;
+pub use irig106_types::{PacketFacts, Rtc};
 pub use reader::{Event, Packet, PacketReader, ReaderLimits, TailKind};
 pub use sequence::{SequenceKind, SequenceObservation};
 
