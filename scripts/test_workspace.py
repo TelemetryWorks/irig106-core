@@ -32,13 +32,13 @@ class WorkspaceContract(unittest.TestCase):
         """Preserve package metadata and use only the approved registry dependency."""
         package, = self.metadata()["packages"]
         self.assertEqual(package["name"], "irig106-core")
-        self.assertEqual(package["version"], "0.2.0")
+        self.assertEqual(package["version"], "0.3.0-dev.0")
         self.assertEqual(package["edition"], "2024")
         self.assertEqual(package["rust_version"], "1.85")
         self.assertEqual(package["license"], "Apache-2.0")
         dependency, = package["dependencies"]
         self.assertEqual(dependency["name"], "irig106-types")
-        self.assertEqual(dependency["req"], "^0.1")
+        self.assertEqual(dependency["req"], "^0.2")
         self.assertIsNone(dependency.get("path"))
         self.assertTrue(dependency["source"].startswith("registry+"))
         self.assertFalse(dependency["uses_default_features"])
@@ -54,7 +54,7 @@ class WorkspaceContract(unittest.TestCase):
         expected.update(f"src/{name}.rs" for name in
                         ["lib", "header", "reader", "error", "integrity", "inspection", "sequence", "pool", "admission", "whole"])
         expected.update(f"tests/{name}.rs" for name in
-                        ["chunks", "drain", "data_checksum", "coalescing", "primary_header", "reader", "completion", "integrity", "inspection", "sequence", "pool", "whole", "read_strategy_bench"])
+                        ["packet_facts", "chunks", "drain", "data_checksum", "coalescing", "primary_header", "reader", "completion", "integrity", "inspection", "sequence", "pool", "whole", "read_strategy_bench"])
         expected.update(["src/whole/chunks.rs", "src/whole/drain.rs", "tests/support/watchdog.rs", "examples/inspect.rs", "examples/ordered.rs", "examples/rss_probe.rs", "examples/whole_resources.rs"])
         self.assertEqual(set(files), expected)
         self.assertEqual(
