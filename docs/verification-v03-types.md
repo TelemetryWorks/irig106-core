@@ -68,7 +68,9 @@ byte (0x04030228 / 0x04030201) and u64::MAX offset without packet-sized storage;
 that internal primitive is not a complete-packet observation.
 
 The existing scoped whole-reader counting allocator now invokes facts conversion
-on every measured warmed frame: zero allocations. Ten temporary controls fail
+on every measured warmed frame: zero allocations. A separate partial-capture
+allocator oracle measures repeated Packet::packet_facts() calls after capture
+construction, also zero allocations. Ten temporary controls fail
 runtime assertions: zero offset, zero RTC, drop upper Packet/Data Length bytes,
 zero channel, swap type/version, zero sequence, mask flags, allocate during facts
 conversion, and substitute captured length for declared DATA. All were restored.
