@@ -6,6 +6,13 @@ and [reviewed-slice plan / mandatory default-admission oracle](plan-0.3.md).
 This remains unimplemented design; core 0.2 defaults/manifests are unchanged by
 this docs PR. Baseline design review: main 054d625 / #33.
 
+**Open completeness blocker:** a setup record may span many packets (§11.2.7.2).
+The one-packet sizing argument does not bound record-held blocks/fragment slots.
+[The plan](plan-0.3.md#blocking-record-fragmentation-decision) records a conforming
+600-fragment counterexample, the missing default count/charge bounds and the
+explicit owner choice needed. No fragmented record is silently called abnormal,
+and no copy permission or fragment cap is inferred from the accepted decision.
+
 ## Memory options and recommendation
 
 | Option | Benefit | Limitation / decision impact |
@@ -106,17 +113,19 @@ can receive WouldBlock below its own cap and may starve on retries. No inter-hol
 fairness guarantee for general holders: tmats schedules their demand. The new
 owner condition additionally requires the default one-setup path not to refuse:
 [the plan](plan-0.3.md) proposes setup headroom S and bounded other retention,
-precharged slots and a sufficient setup ceiling. General first-come traffic may
-not invalidate that path. The reader reserve stays guaranteed.
+precharged **fragment** slots and a sufficient **record-charge** ceiling. Those
+default bounds remain unresolved; one maximum packet is not the record bound.
+General first-come traffic may not invalidate that path. The reader reserve stays guaranteed.
 Slot/workspace registration is real, bounded,
 charged W; it never grants an uncharged future constructor. Adding holders/W
 requires feasibility against R and the default setup envelope before changing state.
 
 At the old 0.2 B=256 MiB, a held maximum setup plus the next maximum frame
 exceeds the budget with W/leases. Owner **memory A raises the 0.3 default to
-B=335,544,320 (320 MiB)**, H remaining 128 MiB. The default one-held-setup path
-must admit that maximum pair, not refuse; see the required real-size test and
-stronger setup-headroom envelope in the plan. Abnormal input or explicitly
+B=335,544,320 (320 MiB)**, H remaining 128 MiB. The default one-held-record path
+must admit both maximum single packets and conforming fragmented records, not
+refuse; the plan now distinguishes the necessary pair test from the unresolved
+record-fragment bounds and additional positive oracle. Abnormal input or explicitly
 caller-lowered limits retain refusal paths. Arbitrary extra copies/history are
 not the selected standard-retention profile.
 
