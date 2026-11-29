@@ -158,7 +158,7 @@ fn pool_cases() {
     let pool = BlockPool::with_defaults().unwrap();
     let cold: PoolStats = pool.stats().unwrap();
     assert_eq!(cold.budget_bytes, DEFAULT_POOL_BUDGET);
-    assert_eq!(DEFAULT_POOL_BUDGET, 268_435_456);
+    assert_eq!(DEFAULT_POOL_BUDGET, 335_544_320);
     assert_eq!(
         (
             cold.allocated_blocks,
@@ -173,9 +173,9 @@ fn pool_cases() {
         Err(PoolError::BudgetTooSmall { .. })
     ));
     assert!(matches!(pool.try_begin(0), Err(PoolError::InvalidRequest)));
-    let capacity = pool.try_begin(511).unwrap();
+    let capacity = pool.try_begin(639).unwrap();
     assert!(matches!(
-        pool.try_begin(512),
+        pool.try_begin(640),
         Err(PoolError::BudgetTooSmall { .. })
     ));
     drop(capacity);

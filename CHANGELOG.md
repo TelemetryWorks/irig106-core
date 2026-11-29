@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Default shared pool budget becomes 320 MiB; add per-buffer CreditInventory and
+  private protected-reserve accounting (owning-reader integration follows).
+
 - Core 0.3 development migrates the public Rtc identity to published irig106-types
   0.2 and re-exports PacketFacts. Packet/PacketInfo scalar adapters preserve nine
   raw observations without payload copying or inferred trust. This is breaking

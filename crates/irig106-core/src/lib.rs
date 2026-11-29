@@ -68,7 +68,8 @@ pub use reader::{Event, Packet, PacketReader, ReaderLimits, TailKind};
 pub use sequence::{SequenceKind, SequenceObservation};
 
 pub use pool::{
-    BLOCK_BYTES, BlockAssembly, BlockPool, DEFAULT_POOL_BUDGET, PoolError, PoolStats, PooledBlock,
+    BLOCK_BYTES, BlockAssembly, BlockPool, CreditInventory, DEFAULT_POOL_BUDGET, PoolError,
+    PoolStats, PooledBlock,
 };
 
 pub use admission::{

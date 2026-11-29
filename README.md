@@ -1,10 +1,11 @@
 # irig106-core
 
 Development snapshot **0.3.0-dev.0** migrates the public dependency to published
-irig106-types 0.2 and adds scalar PacketFacts adapters. The protected reader
-reserve and approved 320 MiB default belong to later slices and are **not yet
-implemented**; the existing pool still defaults to 256 MiB. No release is authorized.
-See [migration evidence](docs/verification-v03-types.md).
+irig106-types 0.2 and adds scalar PacketFacts adapters. The pool now defaults to
+320 MiB and exposes per-buffer credit snapshots. Reserve accounting is private;
+the protected owning-reader API remains the next slice, **not yet implemented**.
+No release is authorized. See [migration](docs/verification-v03-types.md) and
+[reserve accounting evidence](docs/verification-v03-reserve.md).
 
 Retained transport APIs provide structural Chapter 10 traversal using the
 106-24R1 Chapter 11 layout. It retains the bounded DATA-prefix reader and adds
@@ -12,7 +13,7 @@ whole-packet ownership, explicit admission evidence and optional coalescing,
 drain and callback-scoped chunks. Payload interpretation stays downstream.
 
 Whole mode uses reusable 512 KiB blocks, a default 128 MiB hard ceiling H and
-256 MiB shared storage budget B, both caller-overridable. Storage grows on receipt
+320 MiB shared storage budget B, both caller-overridable. Storage grows on receipt
 with one bounded provisional block, never by reserving the declared length.
 One fixed 64 KiB read-ahead buffer serves headers/recovery and small bodies;
 large remainders read directly into pooled storage. The configurable small-body

@@ -1,4 +1,5 @@
-//! Slice 2 storage only: no packet admission, framing or automatic coalescing.
+//! Shared block storage and protected entitlement accounting.
+mod reserve;
 use std::{
     collections::TryReserveError,
     fmt, mem,
@@ -8,7 +9,7 @@ use std::{
 /// Fixed payload capacity, including future packet headers/trailer.
 pub const BLOCK_BYTES: usize = 524_288;
 /// Default shared storage budget, including accounted control/lease metadata.
-pub const DEFAULT_POOL_BUDGET: usize = 268_435_456;
+pub const DEFAULT_POOL_BUDGET: usize = 335_544_320;
 const IDLE_TARGET: usize = 8;
 
 /// Typed storage failure. Cancellation is terminal for the shared pool.
@@ -25,6 +26,8 @@ pub enum PoolError {
     },
     /// Zero working set, exhausted assembly, or unsupported target-sized limit.
     InvalidRequest,
+    /// A protected session excludes legacy or second-reader assembly.
+    PolicyConflict,
     /// No outstanding assembly or block exists that could release resources.
     BudgetUnavailable,
     /// An explicit nonblocking acquisition encountered temporary contention.
@@ -50,6 +53,7 @@ impl fmt::Display for PoolError {
             Self::BudgetTooSmall { needed, limit } => {
                 write!(f, "storage needs {needed} bytes; budget is {limit}")
             }
+            Self::PolicyConflict => f.write_str("assembly conflicts with protected reader policy"),
             Self::InvalidRequest => f.write_str("invalid pool working set or target limit"),
             Self::BudgetUnavailable => {
                 f.write_str("storage unavailable with no outstanding resource returner")
@@ -84,6 +88,9 @@ struct State {
     allocated: usize,
     workspace: usize,
     coalesced: usize,
+    reserve_blocks: usize,
+    reserve_open: bool,
+    reader_blocks: usize,
     assembling: bool,
     cancelled: bool,
     waiting: usize,
@@ -91,6 +98,19 @@ struct State {
     allocations: u64,
     #[cfg(test)]
     wakes: usize,
+}
+impl State {
+    fn reserved_bytes(&self) -> usize {
+        self.reserve_blocks * UNIT
+    }
+    fn general_bytes(&self) -> usize {
+        (self.allocated - self.idle.len() - self.reader_blocks) * UNIT + self.coalesced
+    }
+    fn retire_reserve(&mut self) {
+        if !self.reserve_open && !self.assembling && self.reader_blocks == 0 {
+            self.reserve_blocks = 0;
+        }
+    }
 }
 #[derive(Clone, Copy)]
 enum WaitFor {
@@ -110,6 +130,24 @@ const UNIT: usize = BLOCK_BYTES + mem::size_of::<PooledBlock>();
 const CONTROL: usize =
     mem::size_of::<Shared>() + mem::size_of::<BlockAssembly>() + 4 * mem::size_of::<usize>();
 
+/// Per-owner snapshot: DATA borrows can pin full blocks. Never an allocation grant.
+/// Summing owners counts their workspace once; idle/shared control belongs to PoolStats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CreditInventory {
+    /// Valid complete frame bytes; zero before completion.
+    pub frame_bytes: usize,
+    /// Valid DATA bytes; zero before completion.
+    pub data_bytes: usize,
+    /// Pinned payload capacity, including unused parts of blocks.
+    pub pinned_capacity_bytes: usize,
+    /// Block leases or contiguous-owner metadata charged to B.
+    pub lease_bytes: usize,
+    /// Permanent per-owner descriptors/control charged to B, even when empty.
+    pub workspace_bytes: usize,
+    /// Sum of pinned capacity, leases and workspace; not process RSS.
+    pub charged_bytes: usize,
+}
 /// Current accounted storage. This is not a process-RSS measurement.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -120,6 +158,12 @@ pub struct PoolStats {
     pub used_bytes: usize,
     /// Live coalesced payload capacity plus its charged metadata, not permanent workspace.
     pub coalesced_bytes: usize,
+    /// Virtual reader entitlement, not allocated or touched storage.
+    pub reserved_bytes: usize,
+    /// Outstanding protected-reader block/lease charge, including pending allocation.
+    pub reader_bytes: usize,
+    /// Outstanding general block/copy charge, excluding idle and workspace.
+    pub general_bytes: usize,
     /// Blocks currently owned by the pool or workers.
     pub allocated_blocks: usize,
     /// Reusable blocks; ordinary returns may retain more than eight.
@@ -137,7 +181,7 @@ pub struct BlockPool {
     shared: Arc<Shared>,
 }
 impl BlockPool {
-    /// Construct with the default 256 MiB budget and zero payload blocks.
+    /// Construct with the default 320 MiB budget and zero payload blocks.
     pub fn with_defaults() -> Result<Self, PoolError> {
         Self::new(DEFAULT_POOL_BUDGET)
     }
@@ -164,6 +208,9 @@ impl BlockPool {
                     allocated: 0,
                     workspace: 0,
                     coalesced: 0,
+                    reserve_blocks: 0,
+                    reserve_open: false,
+                    reader_blocks: 0,
                     assembling: false,
                     cancelled: false,
                     waiting: 0,
@@ -227,7 +274,7 @@ impl BlockPool {
     /// Explicitly nonblocking: contention returns WouldBlock. No thread ownership
     /// inference is made. Use begin_until for deadline-bounded waiting.
     pub fn try_begin(&self, blocks: usize) -> Result<BlockAssembly, PoolError> {
-        self.begin_using(blocks, None)
+        self.begin_using(blocks, None, false)
     }
     /// Wait until the absolute deadline when another owner can release admission.
     /// Readiness is checked first; the deadline bounds waiting, not allocation/I/O.
@@ -236,12 +283,13 @@ impl BlockPool {
         blocks: usize,
         deadline: Instant,
     ) -> Result<BlockAssembly, PoolError> {
-        self.begin_using(blocks, Some(deadline))
+        self.begin_using(blocks, Some(deadline), false)
     }
     fn begin_using(
         &self,
         blocks: usize,
         deadline: Option<Instant>,
+        reader: bool,
     ) -> Result<BlockAssembly, PoolError> {
         if blocks == 0 {
             return Err(PoolError::InvalidRequest);
@@ -259,6 +307,19 @@ impl BlockPool {
         loop {
             if state.cancelled {
                 return Err(PoolError::Cancelled);
+            }
+            if reader {
+                if !state.reserve_open || state.assembling || state.reader_blocks != 0 {
+                    return Err(PoolError::PolicyConflict);
+                }
+                if blocks > state.reserve_blocks {
+                    return Err(PoolError::BudgetTooSmall {
+                        needed: blocks * UNIT,
+                        limit: state.reserved_bytes(),
+                    });
+                }
+            } else if state.reserve_blocks != 0 {
+                return Err(PoolError::PolicyConflict);
             }
             // Other constructors may commit workspace after the previous
             // assembly releases admission, before this waiter reacquires it.
@@ -278,6 +339,7 @@ impl BlockPool {
         Ok(BlockAssembly {
             pool: self.clone(),
             remaining: blocks,
+            reader,
         })
     }
     pub(crate) fn frame_feasible(&self, blocks: usize) -> Result<(), PoolError> {
@@ -287,6 +349,9 @@ impl BlockPool {
         let state = self.lock()?;
         if state.cancelled {
             return Err(PoolError::Cancelled);
+        }
+        if state.reserve_blocks != 0 {
+            return Err(PoolError::PolicyConflict);
         }
         let needed = blocks
             .checked_mul(UNIT)
@@ -321,15 +386,18 @@ impl BlockPool {
             .checked_add(state.workspace)
             .and_then(|n| n.checked_add(bytes))
             .ok_or(PoolError::InvalidRequest)?;
-        if unavoidable > self.shared.budget {
+        let protected = unavoidable.saturating_add(state.reserved_bytes());
+        if protected > self.shared.budget {
             return Err(PoolError::BudgetTooSmall {
-                needed: unavoidable,
+                needed: protected,
                 limit: self.shared.budget,
             });
         }
         // Construction never evicts the warmed pool implicitly. Callers can
         // explicitly trim/release blocks and retry this nonblocking reservation.
-        if unavoidable + state.allocated * UNIT + state.coalesced > self.shared.budget {
+        if protected + state.general_bytes() > self.shared.budget
+            || unavoidable + state.allocated * UNIT + state.coalesced > self.shared.budget
+        {
             return Err(PoolError::WouldBlock);
         }
         state.workspace += bytes;
@@ -359,6 +427,7 @@ impl BlockPool {
             .and_then(|n| n.checked_add(bytes))
             .and_then(|n| n.checked_add(self.shared.fixed))
             .and_then(|n| n.checked_add(state.workspace))
+            .and_then(|n| n.checked_add(state.reserved_bytes()))
             .unwrap_or(usize::MAX);
         if needed > self.shared.budget {
             return Err(PoolError::BudgetTooSmall {
@@ -377,11 +446,15 @@ impl BlockPool {
         let base = self.shared.fixed + state.workspace + state.coalesced;
         let outstanding = state.allocated - state.idle.len();
         // Preflight before evicting: WouldBlock must preserve the warm pool.
-        if base + outstanding * UNIT + bytes > self.shared.budget {
+        let floor = (outstanding * UNIT)
+            .max(state.reserved_bytes() + state.general_bytes() - state.coalesced);
+        if base + floor + bytes > self.shared.budget {
             return Err(PoolError::WouldBlock);
         }
         // Explicit successful pressure may free idle Vecs under the mutex.
-        while base + state.allocated * UNIT + bytes > self.shared.budget && !state.idle.is_empty() {
+        while base + state.allocated * UNIT + bytes > self.shared.budget
+            && state.idle.len() > state.reserve_blocks.saturating_sub(state.reader_blocks)
+        {
             drop(state.idle.pop());
             state.allocated -= 1;
         }
@@ -430,6 +503,9 @@ impl BlockPool {
                 + state.allocated * UNIT
                 + state.coalesced,
             coalesced_bytes: state.coalesced,
+            reserved_bytes: state.reserved_bytes(),
+            reader_bytes: state.reader_blocks * UNIT,
+            general_bytes: state.general_bytes(),
             allocated_blocks: state.allocated,
             idle_blocks: state.idle.len(),
             block_allocations: state.allocations,
@@ -442,6 +518,11 @@ impl BlockPool {
 pub(crate) struct Workspace {
     pool: BlockPool,
     bytes: usize,
+}
+impl Workspace {
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
 }
 impl Drop for Workspace {
     fn drop(&mut self) {
@@ -473,6 +554,7 @@ impl Drop for CoalescedLease {
 pub struct BlockAssembly {
     pool: BlockPool,
     remaining: usize,
+    reader: bool,
 }
 impl BlockAssembly {
     /// Obtain one initialized final-storage block without waiting for credits.
@@ -506,6 +588,7 @@ impl BlockAssembly {
                 return Err(PoolError::Cancelled);
             }
             if let Some(bytes) = state.idle.pop() {
+                state.reader_blocks += usize::from(self.reader);
                 break bytes;
             }
             if self.pool.shared.fixed
@@ -515,6 +598,7 @@ impl BlockAssembly {
                 <= self.pool.shared.budget
             {
                 state.allocated += 1; // Claim before reservation/initialization.
+                state.reader_blocks += usize::from(self.reader);
                 drop(state); // Cold allocation/zeroing must not block worker returns.
                 let result = allocate().and_then(|mut bytes| {
                     if bytes.capacity() != BLOCK_BYTES {
@@ -527,6 +611,7 @@ impl BlockAssembly {
                 if state.cancelled {
                     drop(result); // Free before returning the provisional credit.
                     state.allocated -= 1;
+                    state.reader_blocks -= usize::from(self.reader);
                     self.pool.shared.changed.notify_all();
                     return Err(PoolError::Cancelled);
                 }
@@ -537,6 +622,7 @@ impl BlockAssembly {
                     }
                     Err(error) => {
                         state.allocated -= 1;
+                        state.reader_blocks -= usize::from(self.reader);
                         self.pool.shared.changed.notify_all();
                         return Err(error);
                     }
@@ -548,6 +634,7 @@ impl BlockAssembly {
         Ok(PooledBlock {
             pool: self.pool.clone(),
             bytes,
+            reader: self.reader,
         })
     }
 }
@@ -555,6 +642,7 @@ impl Drop for BlockAssembly {
     fn drop(&mut self) {
         if let Ok(mut state) = self.pool.lock() {
             state.assembling = false;
+            state.retire_reserve();
             self.pool.shared.changed.notify_all();
         }
     }
@@ -574,6 +662,7 @@ impl Drop for BlockAssembly {
 pub struct PooledBlock {
     pool: BlockPool,
     bytes: Vec<u8>,
+    reader: bool,
 }
 impl PooledBlock {
     /// Initialized capacity; contents are not necessarily valid packet bytes.
@@ -589,12 +678,14 @@ impl Drop for PooledBlock {
     fn drop(&mut self) {
         let bytes = mem::take(&mut self.bytes);
         if let Ok(mut state) = self.pool.lock() {
+            state.reader_blocks -= usize::from(self.reader);
             if state.cancelled || state.idle.len() == state.idle.capacity() {
                 drop(bytes);
                 state.allocated -= 1;
             } else {
                 state.idle.push(bytes);
             }
+            state.retire_reserve();
             self.pool.shared.changed.notify_all();
         }
     }
@@ -603,6 +694,22 @@ impl Drop for PooledBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retained_general_block_can_stall_an_unprotected_reader() {
+        bounded(|| {
+            let pool = BlockPool::new(2 * BLOCK_BYTES + 4096).unwrap();
+            let mut previous = pool.try_begin(1).unwrap();
+            let held = previous.try_next_block().unwrap();
+            drop(previous);
+            let mut reader = pool.try_begin(2).unwrap();
+            let first = reader.try_next_block().unwrap();
+            assert!(matches!(
+                reader.try_next_block(),
+                Err(PoolError::WouldBlock)
+            ));
+            drop((first, held));
+        });
+    }
     #[test]
     fn failed_reservation_and_capacity_mismatch_roll_back_credits() {
         let pool = BlockPool::with_defaults().unwrap();

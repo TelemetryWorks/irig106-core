@@ -1,8 +1,9 @@
-# Core 0.3 development API contract (types migration)
+# Core 0.3 development API contract (types and reserve accounting)
 
 This slice uses published types 0.2, intentionally breaking public Rtc identity
-from core 0.2. Transport contracts below remain the 0.2 baseline; protected reader
-reserve and the approved 320 MiB default are later work, not implemented here.
+from core 0.2. Default B is now 320 MiB with per-buffer credit snapshots and private
+reserve accounting. The owning protected-reader API is the next slice; current
+WholePacketReader still uses legacy assembly, with no protected progress guarantee.
 [Migration evidence](verification-v03-types.md) distinguishes this slice from a
 complete 0.3 release candidate.
 
@@ -196,9 +197,9 @@ The Trusted Publishing Build repeats Linux qualification before packaging, and
 the unsigned publish-path job compares the frozen candidate and pinned 0.0.1
 known-good fixture. Passing a PR dry run does not sign, publish or authorize a tag.
 
-## Shared storage (0.2)
+## Shared storage (0.3 development)
 
-BlockPool::with_defaults() uses B = 256 MiB; new(bytes) is fallible. Construction
+BlockPool::with_defaults() uses B = 320 MiB; new(bytes) is fallible. Construction
 reserves charged control descriptors, with zero 512 KiB payload blocks.
 BlockPool::try_begin(block_count) checks eventual feasibility without reserving
 payload and admits one BlockAssembly at a time. Explicit try_begin()/try_next_block()
@@ -220,8 +221,8 @@ call the former after returning that packet's actual storage, never from its P.
 Pool-wide cancel() is terminal, clears idle storage/credits and wakes both waits.
 Cold allocation/zeroing occurs outside the mutex with credits claimed first;
 cancellation or allocator failure rolls that claim back. At default B, control
-and lease charges leave at most 511 blocks, including idle and worker-held blocks.
-After a burst, idle storage can stay up to B (about 511 blocks / 256 MiB resident
+and lease charges leave at most 639 blocks, including idle and worker-held blocks.
+After a burst, idle storage can stay up to B (about 639 blocks / 320 MiB resident
 at defaults) until a large packet returns and its owner calls trim_after_return(),
 or trim_for_pressure() is called. Nothing trims automatically. Retention never
 exceeds the caller's accounted budget; choose a lower budget at construction or
@@ -388,9 +389,9 @@ copy and its budget cost. Check contiguous() first; coalesce_until always copies
 even for one block. Spans/contiguous() are the default allocation-free borrow. Original and copy
 are one transport packet, so inspect only one. The original is unchanged on error.
 
-B covers old blocks plus new capacity and metadata simultaneously. Default B
-refuses a maximum 128 MiB setup copy with BudgetTooSmall; raise B above 256 MiB
-plus overhead or consume spans. Copies may run concurrently with reader assembly:
+B covers old blocks plus new capacity and metadata simultaneously. At 0.3's
+320 MiB default, a maximum 128 MiB setup copy fits if other owners leave room;
+caller-lowered B=256 MiB still returns BudgetTooSmall. Consume spans to avoid copying. Copies may run concurrently with reader assembly:
 shared credits govern admission, with priority only for block-credit waiters
 (next_block_until). Readers queued for the assembly permit (begin_until) do not
 block copying. PoolStats::waiting includes both classes; waiting_for_credits
@@ -507,3 +508,24 @@ a second packet. No direct Header/ChunkEnd/DrainReport adapter is exposed here;
 primary parsing and provisional/omitted input do not create complete observations.
 The shared value constructor itself performs no validation, and caller-mutated
 metadata or independently constructed facts do not inherit core's checks.
+
+### Credit inventory and staged reserve accounting (0.3 slice 3)
+
+PacketBuf::credits() and CoalescedPacket::credits() return non-exhaustive
+CreditInventory: valid frame/DATA bytes, pinned payload capacity, lease metadata,
+per-owner workspace, and their charged total. Empty PacketBuf still pays for its
+descriptors; a small DATA borrow pins whole blocks. These O(1), allocation-free,
+lock-free snapshots do not grant credits. Sum distinct owners once, keeping idle
+and shared control in PoolStats, rather than adding pool totals again.
+PoolStats adds reserved_bytes (virtual R), reader_bytes (A), and general_bytes
+(C); idle is excluded from A/C. Without a protected session, R=A=0. Actual
+used_bytes never includes a virtual reserve a second time.
+
+Reserve registration/reader block classes are private until the owning reader
+protects its reusable buffer/workspace and implements atomic receiver transfer
+in slice 4. PolicyConflict distinguishes incompatible assembly. The accounting
+uses W+A+C+I <= B and W+R+C <= B, A <= R, under the existing mutex. Idle backs
+R first; copies can evict only excess idle. Late constructors cannot invade R.
+Dropping registration keeps R until its outstanding assembly/blocks return.
+No holder accounts/ceilings or public reserve constructor are added here.
+See [scoped evidence and remaining work](verification-v03-reserve.md).
