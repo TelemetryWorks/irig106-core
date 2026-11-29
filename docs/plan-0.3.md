@@ -66,8 +66,9 @@ holder return. Setup text up to 128 MiB is in the separate tmats ledger, not C.
 256 could support the reduced TMATS path, but was not selected; 320 buys extra
 **future holder admission**, not a stronger reserve guarantee. A reserve prevents holder-caused
 reader stalls; it cannot make arbitrary retention fit or promise every hand-off
-succeeds. Proposed combined accounted caps are 256+512=**768 MiB** or
-320+512=**832 MiB**, plus external overhead. Neither is one 512 MiB process cap.
+succeeds. The selected combined accounted cap is 320+512=**832 MiB**, plus
+external overhead; the rejected 256 comparison would be 768 MiB. Neither is one
+512 MiB process cap.
 
 ### Tmats-side ledger caveat (review-reported, not a core blocker)
 
@@ -79,7 +80,7 @@ same model is about 242 MB. Thus setup-copy A removes core fragment amplificatio
 not every possible ledger refusal for conforming, pathologically short items.
 Tmats must state this in its ADR-0036 setup-copy amendment and qualify its actual
 ledger admission. These are attributed review calculations, not results from
-inspecting or modifying tmats here. Core's reserve/budget recommendation is unchanged.
+inspecting or modifying tmats here. Core's selected 320 MiB budget is unchanged.
 
 ## Reserve contract (option 2; API sketch in the design)
 
@@ -109,7 +110,7 @@ inspecting or modifying tmats here. Core's reserve/budget recommendation is unch
 | Slice | Scope | Acceptance evidence |
 | --- | --- | --- |
 | 1 — this decision/plan PR | Verbatim ADR first, revised scope, budget comparison flagged to owner. | Docs/links/arithmetic checks only; old records preserved, no runtime claims. |
-| 2 — types 0.2 migration | **Start after verified crates.io publication**, separate PR. One registry types ^0.2, defaults off; public Rtc/PacketFacts identity and reviewed structural mapping, with no guessed fields or payload semantics. | Served package checksum/version/yank status and sparse-index visibility; MSRV/consumer identity fixtures; intentional 0.2->0.3 semver break; package verification. No dependency on the pending B choice. |
+| 2 — types 0.2 migration | **Start after verified crates.io publication**, separate PR. One registry types ^0.2, defaults off; public Rtc/PacketFacts identity and reviewed structural mapping, with no guessed fields or payload semantics. | Served package checksum/version/yank status and sparse-index visibility; MSRV/consumer identity fixtures; intentional 0.2->0.3 semver break; package verification. Independent of reserve implementation; B=320 MiB is settled. |
 | 3 — reserve accounting primitives | Per-buffer credits, protected/general aggregate classes, geometry and workspace/idle preflight; no holder accounts. Stage incomplete reader integration privately. | Independent exact-fit/overflow/32-bit checks, returned/cancelled credits, no constructor/coalescing bypass; L2-HOT-008 O(1) extra counter work under existing locks, no unretained allocation/new lock. Implement and test the approved B=320 MiB default. |
 | 4 — protected reader integration | Own/reuse reader buffer, prepaid receiver transfer, source/recovery/error semantics, non-waiting reader reserve guarantee. | Full-size reader tests with other credits saturated; successful hand-off/return then next frame without holder returns, negative oversized hand-off leaves source intact; L2-COA-010/L3-BUD-008 legacy/session distinctions. No false all-holder-admission promise. |
 | 5 — qualification | Allocation reuse, concurrent holders, cancellation, memory/commit/performance. | Existing zero-warmed-allocation/four-worker tests and read_strategy_bench under L2-HOT-008; informational, no timing gate. Isolated RSS/commit controls, explicit real-size Windows i686 functional oracle, no i686 memory gate. |
