@@ -658,3 +658,89 @@ fn cancel_with_worker_held_packet_preserves_borrow_and_returns_credits_once() {
         assert_eq!(s.used_bytes, cold);
     });
 }
+
+fn copy_fragmented_record_then_next(next: u32) {
+    const FRAGMENTS: usize = 600;
+    const TEXT: usize = 4096;
+    const P: usize = TEXT + 24;
+    struct FragmentText(Frames);
+    impl Read for FragmentText {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            let before = self.0.pos as usize;
+            let n = self.0.read(out)?;
+            if before < FRAGMENTS * P && before % P >= 24 {
+                out[..n].fill(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[(before / P) % 26]);
+            }
+            Ok(n)
+        }
+    }
+    let mut lengths = vec![P as u32; FRAGMENTS];
+    lengths.push(next);
+    let pool = BlockPool::with_defaults().unwrap();
+    let mut reader = ProtectedReader::stream(
+        FragmentText(Frames::new(lengths, 1)),
+        WholePolicy::new(),
+        pool.clone(),
+        ReserveLimits::default(),
+    )
+    .unwrap();
+    let cold = pool.stats().unwrap().used_bytes;
+    // Independent consumer budget; not added to core B and not TMATS parsing.
+    let limit = 3 * 1024 * 1024;
+    let mut document = Vec::new();
+    document.try_reserve_exact(FRAGMENTS * TEXT).unwrap();
+    assert!(document.capacity() + std::mem::size_of_val(&document) <= limit);
+    for index in 0..FRAGMENTS {
+        reader.next_packet(until()).unwrap();
+        let packet = reader.packet().unwrap();
+        assert_eq!(packet.info().unwrap().offset, (index * P) as u64);
+        assert_eq!(packet.info().unwrap().header.sequence(), index as u8);
+        for data in packet.data_spans() {
+            assert!(document.len() + data.len() <= limit);
+            document.extend_from_slice(data);
+        }
+        let s = pool.stats().unwrap();
+        assert_eq!(
+            (
+                s.allocated_blocks,
+                s.block_allocations,
+                s.general_bytes,
+                s.waiting_for_credits
+            ),
+            (1, 1, 0, 0)
+        );
+        assert_eq!(
+            s.used_bytes,
+            cold + BLOCK_BYTES + std::mem::size_of::<PooledBlock>()
+        );
+    }
+    assert_eq!(document.len(), FRAGMENTS * TEXT);
+    for (index, text) in document.chunks_exact(TEXT).enumerate() {
+        assert!(text.iter().all(|&b| b == b'A' + (index % 26) as u8));
+    }
+    // The caller closes this known synthetic record before consuming the next.
+    let closed_length = document.len();
+    reader.next_packet(until()).unwrap();
+    let packet = reader.packet().unwrap();
+    assert_eq!(packet.info().unwrap().offset, (FRAGMENTS * P) as u64);
+    assert_eq!(packet.credits().frame_bytes, next as usize);
+    assert!(packet.data_spans().flatten().all(|&b| b == 0x89));
+    assert_eq!(document.len(), closed_length);
+    assert_eq!(
+        pool.stats().unwrap().block_allocations,
+        (next as usize).div_ceil(BLOCK_BYTES) as u64
+    );
+}
+#[test]
+fn fragmented_copy_out_has_constant_core_credits() {
+    support::watchdog(Duration::from_secs(5), || {
+        copy_fragmented_record_then_next(28)
+    });
+}
+#[test]
+#[ignore = "CI-only 600-fragment copy-out followed by real 128 MiB admission"]
+fn fragmented_copy_out_then_maximum_frame() {
+    support::watchdog(Duration::from_secs(60), || {
+        copy_fragmented_record_then_next(DEFAULT_HARD_LIMIT)
+    });
+}

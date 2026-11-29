@@ -50,6 +50,7 @@ class WorkflowContract(unittest.TestCase):
             "python3 scripts/test_whole_resources.py",
             "--test whole --locked maximum_setup_fits_default_h_and_b -- --ignored --exact",
             "--test protected --locked default_held_max_setup_then_max_packet_is_admitted -- --ignored --exact --test-threads=1",
+            "--test protected --locked fragmented_copy_out_then_maximum_frame -- --ignored --exact --test-threads=1",
             "--example ordered --locked",
             "python3 scripts/test_ordered_example.py target/debug/examples/ordered",
             "--example whole_resources --release --locked",

@@ -59,6 +59,13 @@ jobs:
         run: cargo test -p irig106-core --test whole --locked maximum_setup_fits_default_h_and_b -- --ignored --exact
       - name: Default protected reader maximum held and next packet (128 MiB each)
         run: cargo test -p irig106-core --test protected --locked default_held_max_setup_then_max_packet_is_admitted -- --ignored --exact --test-threads=1
+      - name: Fragment copy-out then real maximum frame
+        run: cargo test -p irig106-core --test protected --locked fragmented_copy_out_then_maximum_frame -- --ignored --exact --test-threads=1
+      - name: Protected versus legacy hybrid cost (informational)
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          IRIG106_SMALL_BODY_BENCH_BYTES: "33554432"
+        run: cargo test --release -p irig106-core --test read_strategy_bench --locked protected_reader_cost_benchmark -- --ignored --exact --nocapture
       - name: Bounded warm-cache file read benchmark (informational)
         if: matrix.os == 'ubuntu-24.04'
         run: cargo test -p irig106-core --test whole --locked bounded_file_read_benchmark -- --ignored --exact --nocapture
@@ -211,3 +218,5 @@ jobs:
         run: cargo test -p irig106-core --test drain --locked --target i686-pc-windows-msvc target_refusal_then_full_drain_then_next_packet -- --ignored --exact
       - name: Default protected pair on executed i686 (real 128 MiB each)
         run: cargo test -p irig106-core --test protected --locked --target i686-pc-windows-msvc default_held_max_setup_then_max_packet_is_admitted -- --ignored --exact --test-threads=1
+      - name: Fragmented copy-out then real maximum frame on i686
+        run: cargo test -p irig106-core --test protected --locked --target i686-pc-windows-msvc fragmented_copy_out_then_maximum_frame -- --ignored --exact --test-threads=1

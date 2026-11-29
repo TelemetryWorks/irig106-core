@@ -2088,13 +2088,14 @@ fn protected_four_worker_bursts_keep_reader_progress_and_zero_warm_allocations()
         let (returned, returns) = sync_channel(16);
         let (ready, ready_rx) = sync_channel(4);
         let (mut inputs, mut releases, mut workers) = (Vec::new(), Vec::new(), Vec::new());
-        for _ in 0..4 {
+        for channel in 0..4u16 {
             let (send, receive) = sync_channel::<PacketBuf>(4);
             let (release, go) = sync_channel(1);
             inputs.push(send);
             releases.push(release);
             let (returned, ready) = (returned.clone(), ready.clone());
             workers.push(thread::spawn(move || {
+                let mut previous = None;
                 for _ in 0..4 {
                     let buffers: [PacketBuf; 4] = std::array::from_fn(|_| {
                         receive.recv_timeout(Duration::from_secs(5)).unwrap()
@@ -2106,7 +2107,9 @@ fn protected_four_worker_bursts_keep_reader_progress_and_zero_warm_allocations()
                             let data = buffer.data_spans().next().unwrap();
                             let index = u32::from_le_bytes(data.try_into().unwrap());
                             assert_eq!(buffer.info().unwrap().offset, u64::from(index) * 28);
-                            assert_eq!(buffer.info().unwrap().header.channel(), (index % 4) as u16);
+                            assert_eq!(buffer.info().unwrap().header.channel(), channel);
+                            assert!(previous.is_none_or(|p| p < index));
+                            previous = Some(index);
                             buffer.clear();
                             index
                         });
@@ -2130,7 +2133,7 @@ fn protected_four_worker_bursts_keep_reader_progress_and_zero_warm_allocations()
                 if round > 0 {
                     allocations += count;
                 }
-                inputs[index % 4].send(buffer).unwrap();
+                inputs[(round * 17 + index) % 4].send(buffer).unwrap();
             }
             for _ in 0..4 {
                 ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -2144,7 +2147,7 @@ fn protected_four_worker_bursts_keep_reader_progress_and_zero_warm_allocations()
             }
             let packet = reader.packet().unwrap();
             let index = u32::from_le_bytes(packet.data_spans().next().unwrap().try_into().unwrap());
-            assert_eq!(index, round * 17 + 16);
+            assert_eq!(index as usize, round * 17 + 16);
             seen[index as usize] = true;
             let s = pool.stats().unwrap();
             assert_eq!(
