@@ -1,4 +1,5 @@
-//! Slice 2 storage only: no packet admission, framing or automatic coalescing.
+//! Shared block storage and protected entitlement accounting.
+mod reserve;
 use std::{
     collections::TryReserveError,
     fmt, mem,
@@ -603,6 +604,19 @@ impl Drop for PooledBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retained_general_block_can_stall_an_unprotected_reader() {
+        bounded(|| {
+            let pool = BlockPool::new(2 * BLOCK_BYTES + 4096).unwrap();
+            let mut previous = pool.try_begin(1).unwrap();
+            let held = previous.try_next_block().unwrap();
+            drop(previous);
+            let mut reader = pool.try_begin(2).unwrap();
+            let first = reader.try_next_block().unwrap();
+            assert!(matches!(reader.try_next_block(), Err(PoolError::WouldBlock)));
+            drop((first, held));
+        });
+    }
     #[test]
     fn failed_reservation_and_capacity_mismatch_roll_back_credits() {
         let pool = BlockPool::with_defaults().unwrap();
