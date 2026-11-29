@@ -573,3 +573,30 @@ fn transfer_exact_fit_counts_all_workspace_and_preserves_refused_source() {
         }
     });
 }
+
+#[test]
+fn protected_owner_charges_exact_control_workspace_beyond_buffer_and_reader() {
+    let pool = BlockPool::with_defaults().unwrap();
+    let cold = pool.stats().unwrap().used_bytes;
+    let policy = WholePolicy::new().with_hard_limit(28);
+    let buffer = PacketBuf::new(pool.clone()).unwrap();
+    let legacy = WholePacketReader::stream(io::empty(), policy, pool.clone()).unwrap();
+    let base_workspace = pool.stats().unwrap().used_bytes;
+    assert!(base_workspace > cold);
+    drop((buffer, legacy));
+    assert_eq!(pool.stats().unwrap().used_bytes, cold);
+
+    let reader =
+        ProtectedReader::stream(io::empty(), policy, pool.clone(), ReserveLimits::default())
+            .unwrap();
+    let owned = pool.stats().unwrap();
+    assert_eq!(owned.allocated_blocks, 0); // R remains virtual; only workspace grew.
+    assert!(owned.reserved_bytes > 0);
+    assert_eq!(
+        owned.used_bytes,
+        base_workspace + std::mem::size_of::<ProtectedReader<io::Empty>>()
+    );
+    drop(reader);
+    assert_eq!(pool.stats().unwrap().used_bytes, cold);
+    assert_eq!(pool.stats().unwrap().reserved_bytes, 0);
+}
