@@ -11,6 +11,8 @@ use std::{
     mem,
     time::Instant,
 };
+mod protected;
+pub use protected::{ProtectedReader, ReserveLimits};
 mod chunks;
 pub use chunks::{
     CHUNK_BYTES, ChunkAbort, ChunkAbortKind, ChunkEnd, ChunkError, ChunkEvent, ChunkFailure,
@@ -238,7 +240,8 @@ impl PacketBuf {
         let charged_bytes = length
             .checked_add(mem::size_of::<CoalescedPacket>())
             .ok_or(PoolError::InvalidRequest)?;
-        let lease = self.pool.coalescing(charged_bytes, self.blocks.len())?;
+        let general = self.blocks.iter().filter(|b| !b.is_reader()).count();
+        let lease = self.pool.coalescing(charged_bytes, general)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(length)?;
         if bytes.capacity() != length {
@@ -314,6 +317,7 @@ pub struct WholePacketReader<R> {
     source: Option<SourceOps<R>>,
     refused: Option<PendingFrame>,
     _workspace: Workspace,
+    reserve: Option<crate::pool::ReaderReserve>,
 }
 impl<R: Read> WholePacketReader<R> {
     /// Non-seekable input. Oversoft packets require explicit policy stream opt-in.
@@ -356,6 +360,7 @@ impl<R: Read> WholePacketReader<R> {
             source: None,
             refused: None,
             _workspace: workspace,
+            reserve: None,
         })
     }
     /// Return the exclusive source, discarding pending read-ahead.
@@ -484,6 +489,12 @@ impl<R: Read> WholePacketReader<R> {
         }
         Ok(())
     }
+    fn frame_feasible(&self, blocks: usize) -> Result<(), PoolError> {
+        match &self.reserve {
+            Some(r) => r.frame_feasible(blocks),
+            None => self.pool.frame_feasible(blocks),
+        }
+    }
     fn next_inner(
         &mut self,
         buf: &mut PacketBuf,
@@ -494,7 +505,17 @@ impl<R: Read> WholePacketReader<R> {
         }
         // Predict only header-refill size, never body delivery/copy policy.
         // No previous frame (and a previous small body) keeps full amortisation.
-        let (offset, header, mut ranges) = match self.next_header_checked(&mut || Ok(()))? {
+        let pool = self.reserve.as_ref().map(|_| self.pool.clone());
+        let mut check = || {
+            if let Some(pool) = &pool {
+                pool.check_cancelled()?;
+                if Instant::now() >= deadline {
+                    return Err(PoolError::DeadlineExceeded.into());
+                }
+            }
+            Ok(())
+        };
+        let (offset, header, mut ranges) = match self.next_header_checked(&mut check)? {
             FrameStart::Header {
                 offset,
                 header,
@@ -536,7 +557,7 @@ impl<R: Read> WholePacketReader<R> {
         };
         let count = length.div_ceil(BLOCK_BYTES);
         // Refusal/known-short paths do not wait for an unrelated active build.
-        if let Err(e) = self.pool.frame_feasible(count) {
+        if let Err(e) = self.frame_feasible(count) {
             return Err(if matches!(e, PoolError::BudgetTooSmall { .. }) {
                 self.size_refusal(offset, &header, &ranges, e.into())
             } else {
@@ -551,7 +572,12 @@ impl<R: Read> WholePacketReader<R> {
                 let mut remaining = u64::from(p) - 24;
                 while remaining > 0 {
                     let wanted = remaining.min(QUANTUM as u64) as usize;
-                    let n = self.framing.read_counted(&mut scratch[..wanted])?;
+                    let n = self.framing.read_checked(
+                        &mut scratch[..wanted],
+                        true,
+                        usize::MAX,
+                        &mut check,
+                    )?;
                     remaining -= n as u64;
                     if n < wanted {
                         break;
@@ -578,7 +604,11 @@ impl<R: Read> WholePacketReader<R> {
             }
         }
         // Rechecks feasibility after any intervening constructor; one build per B.
-        let mut assembly = match self.pool.begin_until(count, deadline) {
+        let admission = match &self.reserve {
+            Some(r) => r.try_begin(count),
+            None => self.pool.begin_until(count, deadline),
+        };
+        let mut assembly = match admission {
             Ok(a) => a,
             Err(e) => {
                 return Err(if matches!(e, PoolError::BudgetTooSmall { .. }) {
@@ -596,7 +626,11 @@ impl<R: Read> WholePacketReader<R> {
             (self.policy.verify_data_checksum && width > 0).then(|| DataChecksum::new(width));
         let mut received = 24;
         while buf.blocks.len() < count {
-            let block = assembly.next_block_until(deadline)?;
+            let block = if self.reserve.is_some() {
+                assembly.try_next_block()?
+            } else {
+                assembly.next_block_until(deadline)?
+            };
             let start = buf.blocks.len() * BLOCK_BYTES;
             // Retain the provisional descriptor too: error/EOF cleanup must
             // return and trim the complete actual working set, including it.
@@ -611,9 +645,11 @@ impl<R: Read> WholePacketReader<R> {
             };
             while filled < valid {
                 let wanted = valid - filled;
-                let n = self.framing.read_body_counted(
+                let n = self.framing.read_checked(
                     &mut block.storage_mut()[filled..filled + wanted],
                     copy_body,
+                    usize::MAX,
+                    &mut check,
                 )?;
                 if let Some(checksum) = &mut checksum {
                     let lo = (header.header_length() as usize)
@@ -635,6 +671,7 @@ impl<R: Read> WholePacketReader<R> {
             }
         }
         debug_assert_eq!(received, length);
+        check()?;
         self.unchanged(before)?;
         let secondary_integrity = if header.has_secondary_header() {
             let raw: &[u8; 12] = buf.blocks[0].storage()[24..36].try_into().unwrap();

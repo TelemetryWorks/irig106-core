@@ -2,10 +2,12 @@
 
 Development snapshot **0.3.0-dev.0** migrates the public dependency to published
 irig106-types 0.2 and adds scalar PacketFacts adapters. The pool now defaults to
-320 MiB and exposes per-buffer credit snapshots. Reserve accounting is private;
-the protected owning-reader API remains the next slice, **not yet implemented**.
+320 MiB and exposes per-buffer credit snapshots. ProtectedReader owns its reusable
+packet storage and protects capacity for the next admitted frame, with optional
+zero-copy transfer into prepared receivers.
 No release is authorized. See [migration](docs/verification-v03-types.md) and
-[reserve accounting evidence](docs/verification-v03-reserve.md).
+[reserve accounting](docs/verification-v03-reserve.md) and
+[owning-reader evidence](docs/verification-v03-reader.md).
 
 Retained transport APIs provide structural Chapter 10 traversal using the
 106-24R1 Chapter 11 layout. It retains the bounded DATA-prefix reader and adds

@@ -207,7 +207,7 @@ impl<R: Read> WholePacketReader<R> {
             {
                 DrainReason::TargetLimit
             } else {
-                match self.pool.frame_feasible((p as usize).div_ceil(BLOCK_BYTES)) {
+                match self.frame_feasible((p as usize).div_ceil(BLOCK_BYTES)) {
                     Ok(()) => DrainReason::CallerRequested,
                     Err(PoolError::BudgetTooSmall { needed, limit }) => {
                         DrainReason::BudgetTooSmall { needed, limit }

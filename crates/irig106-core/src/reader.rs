@@ -249,13 +249,6 @@ impl<R: Read> PacketReader<R> {
     pub(crate) fn read_counted(&mut self, out: &mut [u8]) -> Result<usize, ErrorKind> {
         self.read_with(out, true, usize::MAX)
     }
-    pub(crate) fn read_body_counted(
-        &mut self,
-        out: &mut [u8],
-        copy_body: bool,
-    ) -> Result<usize, ErrorKind> {
-        self.read_with(out, copy_body, usize::MAX)
-    }
     fn read_with(
         &mut self,
         out: &mut [u8],

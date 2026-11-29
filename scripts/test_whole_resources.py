@@ -18,6 +18,17 @@ class WholeResources(unittest.TestCase):
             validate(sample, 24577, CASES["pressure"] * 1024)
         self.assertEqual((CASES["admit"], CASES["setup"]), (80, 144))
 
+    def test_pair_gate_counts_real_live_blocks_and_trips_extra_touched_64_mib(self):
+        self.assertEqual(CASES["pair"],288)
+        sample = dict(phase="pair", budget=str(320*1024*1024), used=str(257*1024*1024),
+                      blocks="512", idle="0", reserved="134227968", reader="134227968", general="134227968")
+        validate(sample,270*1024,288*1024)
+        for changed in [dict(blocks="256"),dict(reader="0"),dict(general="0"),dict(idle="1")]:
+            with self.subTest(changed=changed), self.assertRaises(AssertionError):
+                validate(sample|changed,270*1024,288*1024)
+        with self.assertRaises(MemoryCeilingExceeded):
+            validate(sample, (256+64)*1024,288*1024)
+
     def test_macos_byte_units_and_fail_closed_reports(self):
         from check_whole_resources import unix_peak_kib
         report = "  0.01 real 0.00 user 0.00 sys\n   12582912  maximum resident set size\n"

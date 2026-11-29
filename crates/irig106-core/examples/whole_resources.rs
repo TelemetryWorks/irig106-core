@@ -81,13 +81,16 @@ fn checkpoint(phase: &str, pool: &BlockPool) -> Result<(), Box<dyn StdError>> {
     let s = pool.stats()?;
     assert!(s.used_bytes <= s.budget_bytes);
     println!(
-        "phase={phase} pid={} budget={} used={} blocks={} idle={} coalesced={}",
+        "phase={phase} pid={} budget={} used={} blocks={} idle={} coalesced={} reserved={} reader={} general={}",
         std::process::id(),
         s.budget_bytes,
         s.used_bytes,
         s.allocated_blocks,
         s.idle_blocks,
-        s.coalesced_bytes
+        s.coalesced_bytes,
+        s.reserved_bytes,
+        s.reader_bytes,
+        s.general_bytes
     );
     io::stdout().flush()?;
     let mut ack = [0]; // Host samples the STILL-LIVE process, then releases it.
@@ -118,6 +121,50 @@ fn main() -> Result<(), Box<dyn StdError>> {
         },
     )?;
     let mut buf = PacketBuf::new(pool.clone())?;
+    if case == "pair" {
+        let mut reader = ProtectedReader::stream(
+            Synthetic {
+                p: DEFAULT_HARD_LIMIT,
+                count: 2,
+                kind: 1,
+                next: None,
+                pos: 0,
+            },
+            WholePolicy::new(),
+            pool.clone(),
+            ReserveLimits::default(),
+        )?;
+        checkpoint("cold", &pool)?;
+        assert!(matches!(
+            reader.next_packet(deadline())?,
+            Some(WholeEvent::Packet)
+        ));
+        reader.try_transfer_into(&mut buf)?;
+        assert_eq!(buf.credits().frame_bytes, 128 * MIB);
+        checkpoint("held", &pool)?;
+        assert!(matches!(
+            reader.next_packet(deadline())?,
+            Some(WholeEvent::Packet)
+        ));
+        assert!(buf.data_spans().flatten().all(|&b| b == 0x5a));
+        assert!(
+            reader
+                .packet()
+                .unwrap()
+                .data_spans()
+                .flatten()
+                .all(|&b| b == 0x5a)
+        );
+        assert_eq!(
+            reader.packet().unwrap().info().unwrap().offset,
+            128 * MIB as u64
+        );
+        checkpoint("pair", &pool)?;
+        drop(reader);
+        buf.clear();
+        checkpoint("trimmed", &pool)?;
+        return Ok(());
+    }
     if case == "chunk" {
         let p = 64 * MIB as u32;
         let source = Synthetic {

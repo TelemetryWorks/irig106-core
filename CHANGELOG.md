@@ -3,7 +3,9 @@
 ## [Unreleased]
 
 - Default shared pool budget becomes 320 MiB; add per-buffer CreditInventory and
-  private protected-reserve accounting (owning-reader integration follows).
+  protected-reserve accounting.
+- Add owning ProtectedReader with H-rounded virtual reserve, prepaid zero-copy
+  receiver transfer, and explicit positioned refusal/drain/chunk handling.
 
 - Core 0.3 development migrates the public Rtc identity to published irig106-types
   0.2 and re-exports PacketFacts. Packet/PacketInfo scalar adapters preserve nine

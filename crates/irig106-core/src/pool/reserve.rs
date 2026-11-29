@@ -1,21 +1,12 @@
-//! Protected entitlement primitives; the owning reader API is a later slice.
+//! Protected entitlement and atomic zero-copy reader-to-general credit transfer.
 use super::*;
 
-// Kept private until the owning reader can protect its workspace and buffer.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "slice 4 integrates the owning reader")
-)]
 #[derive(Debug)]
-pub(super) struct ReaderReserve {
+pub(crate) struct ReaderReserve {
     pool: BlockPool,
 }
 impl BlockPool {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "slice 4 integrates the owning reader")
-    )]
-    pub(super) fn reserve_reader(&self, blocks: usize) -> Result<ReaderReserve, PoolError> {
+    pub(crate) fn reserve_reader(&self, blocks: usize) -> Result<ReaderReserve, PoolError> {
         if blocks == 0 {
             return Err(PoolError::InvalidRequest);
         }
@@ -46,11 +37,55 @@ impl BlockPool {
     }
 }
 impl ReaderReserve {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "slice 4 integrates the owning reader")
-    )]
-    pub(super) fn try_begin(&self, blocks: usize) -> Result<BlockAssembly, PoolError> {
+    pub(crate) fn frame_feasible(&self, blocks: usize) -> Result<(), PoolError> {
+        let state = self.pool.lock()?;
+        if state.cancelled {
+            return Err(PoolError::Cancelled);
+        }
+        if !state.reserve_open || state.assembling || state.reader_blocks != 0 {
+            return Err(PoolError::PolicyConflict);
+        }
+        let needed = blocks.saturating_mul(UNIT);
+        if needed > state.reserved_bytes() {
+            return Err(PoolError::BudgetTooSmall {
+                needed,
+                limit: state.reserved_bytes(),
+            });
+        }
+        Ok(())
+    }
+    pub(crate) fn transfer(&self, blocks: &mut [PooledBlock]) -> Result<(), PoolError> {
+        let mut state = self.pool.lock()?;
+        if state.cancelled {
+            return Err(PoolError::Cancelled);
+        }
+        if !state.reserve_open
+            || state.assembling
+            || blocks.is_empty()
+            || blocks.len() != state.reader_blocks
+            || blocks.iter().any(|b| !b.reader)
+        {
+            return Err(PoolError::PolicyConflict);
+        }
+        let q = blocks.len() * UNIT;
+        let needed = self.pool.shared.fixed + state.workspace + state.reserved_bytes() + q;
+        if needed > self.pool.shared.budget {
+            return Err(PoolError::BudgetTooSmall {
+                needed,
+                limit: self.pool.shared.budget,
+            });
+        }
+        if needed + state.general_bytes() > self.pool.shared.budget {
+            return Err(PoolError::WouldBlock);
+        }
+        // Only returnable leases change class. Reader workspace stays in place.
+        state.reader_blocks -= blocks.len();
+        for block in blocks {
+            block.reader = false;
+        }
+        Ok(())
+    }
+    pub(crate) fn try_begin(&self, blocks: usize) -> Result<BlockAssembly, PoolError> {
         self.pool.begin_using(blocks, None, true)
     }
 }
