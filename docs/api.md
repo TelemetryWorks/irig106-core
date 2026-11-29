@@ -1,11 +1,11 @@
-# Core 0.3 development API contract (types and reserve accounting)
+# Core 0.3.0 API contract
 
-This slice uses published types 0.2, intentionally breaking public Rtc identity
+Core 0.3 uses published types 0.2, intentionally breaking public Rtc identity
 from core 0.2. Default B is now 320 MiB with per-buffer credit snapshots and private
 reserve accounting. ProtectedReader adds owning/reserved delivery; existing
 WholePacketReader still uses legacy assembly, with no protected progress guarantee.
-[Migration evidence](verification-v03-types.md) distinguishes this slice from a
-complete 0.3 release candidate.
+[The coverage audit](coverage-0.3.md) separates source inspection, executed
+candidate checks, historical evidence and remaining limits.
 
 **Primary and retained capture API:** `Header::parse(&[u8])`, `primary_checksum(&[u8; 24])`,
 `HeaderError`, `PRIMARY_HEADER_LEN` and re-exported shared `Rtc`. `Header` stores
@@ -47,7 +47,7 @@ Event::Tail { offset, bytes, kind, recovery, .. } // pattern, not construction
 The synchronous std-first adapter sits above pure header/checksum functions.
 The sole dependency is published irig106-types 0.2, default features off;
 no time, TMATS, decode or retired-reader dependency. No supported no_std/alloc
-configuration in 0.2; keep parsing and I/O separate for later consumers.
+configuration in 0.3; keep parsing and I/O separate for later consumers.
 
 `Header` retains channel, Packet/Data Length, data-type version, sequence, flags,
 data type and raw RTC bytes; a shared `Rtc` accessor avoids a competing counter.
@@ -186,7 +186,7 @@ estimate or severity is assigned. See [migration](migration.md) and its examples
 ## Verification and release boundary
 
 The retained 0.2 transport baseline has complete-only whole delivery, capture and explicit
-coalescing/drain/chunk modes. See [the full coverage audit](coverage-0.2.md) for
+coalescing/drain/chunk modes. See [the full coverage audit](coverage-0.3.md) for
 L1/L2/L3 mappings, tested scopes and outstanding verification. CI checks the exact
 package list, compiled packaged source, runnable inspect/ordered examples, MSRV,
 64-bit Linux/macOS/Windows memory and executed Windows i686 functional cases.
@@ -197,7 +197,7 @@ The Trusted Publishing Build repeats Linux qualification before packaging, and
 the unsigned publish-path job compares the frozen candidate and pinned 0.0.1
 known-good fixture. Passing a PR dry run does not sign, publish or authorize a tag.
 
-## Shared storage (0.3 development)
+## Shared storage (0.3)
 
 BlockPool::with_defaults() uses B = 320 MiB; new(bytes) is fallible. Construction
 reserves charged control descriptors, with zero 512 KiB payload blocks.
@@ -557,5 +557,5 @@ the complete reader packet intact; it still protects next-frame capacity after
 returning it. This is not an all-retention, OS-memory or payload-conformance promise.
 Tmats setup copy-out remains in its own ledger. See [accounting](verification-v03-reserve.md)
 and [integration/CI scope](verification-v03-reader.md); concurrent/session
-[qualification](verification-v03-qualification.md) follows; full candidate/release
-reconciliation remains slice 6.
+[qualification](verification-v03-qualification.md) is recorded separately from
+[the candidate audit and open limits](coverage-0.3.md).

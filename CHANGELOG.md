@@ -2,15 +2,40 @@
 
 ## [Unreleased]
 
-- Default shared pool budget becomes 320 MiB; add per-buffer CreditInventory and
-  protected-reserve accounting.
-- Add owning ProtectedReader with H-rounded virtual reserve, prepaid zero-copy
-  receiver transfer, and explicit positioned refusal/drain/chunk handling.
+## [0.3.0] - 2026-11-29
 
-- Core 0.3 development migrates the public Rtc identity to published irig106-types
-  0.2 and re-exports PacketFacts. Packet/PacketInfo scalar adapters preserve nine
-  raw observations without payload copying or inferred trust. This is breaking
-  for direct types-0.1 consumers; reserve/320 MiB implementation is a later slice.
+- Breaking public dependency change: use published irig106-types ^0.2 (defaults
+  off, locked to 0.2.0). Re-exported Rtc and Header::rtc() have a distinct Rust
+  identity from types 0.1; direct consumers must align their types dependency.
+  Add PacketFacts re-export and allocation-free Packet/PacketInfo adapters for
+  nine raw header/offset observations, without payload copying or inferred trust.
+- Raise default shared pool B from 256 MiB to 320 MiB, retaining the 128 MiB hard
+  ceiling, lazy 512 KiB blocks and existing hybrid read strategy. Explicit maximum
+  setup coalescing can fit at defaults when other owners leave enough credits;
+  caller-lowered 256 MiB still refuses that copy.
+- Add opt-in owning ProtectedReader with H-rounded virtual reader reserve,
+  prepaid zero-copy receiver transfer and non-waiting progress within the reserve.
+  Refusals preserve owners; frames beyond a lowered reserve stay positioned for
+  explicit drain/chunks or stop. Incompatible assembly returns PolicyConflict.
+- Add CreditInventory per owner and reserve/reader/general PoolStats evidence.
+  Protect reader workspace and capacity from general retention/copies, with no
+  per-holder quotas. Grow payload storage only as bytes arrive; no allocation
+  from declared Packet Length and no automatic copying or partial fallback.
+- Preserve capture transport behavior and its bounded-memory rule, whole/chunk
+  checksum verification ON with opt-out, uncapped default recovery, explicit
+  optional modes and structural inspection scope. Shared Rtc identity changes
+  apply to capture consumers too; payload interpretation remains downstream.
+- Qualify default held-128-MiB plus next-128-MiB admission, four-worker warmed
+  allocation-free reuse, cancellation with held DATA and 600-fragment bounded
+  copy-out on Linux/macOS/Windows and functional Windows i686. Setup copy-out is
+  consumer-budgeted transport evidence, not TMATS wire-level closure verification.
+- Add isolated pair/whole-budget 288/336 MiB memory gates and rejected touched
+  allocation controls. RSS probes remain scoped regression evidence, not a
+  general memory or OOM guarantee. Warm-cache transport comparisons are
+  informational; no timing gate or production read-strategy change.
+- Keep safe std-only Rust, edition 2024/MSRV 1.85 and types as the sole library
+  dependency. No payload decoder, scheduler, async/UDP adapter, recording-wide
+  conformance or no_std/alloc support is introduced.
 
 ## [0.2.0] - 2026-11-28
 

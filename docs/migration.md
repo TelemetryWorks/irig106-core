@@ -1,17 +1,54 @@
-# Consumer migration contract: core 0.1 to 0.2
+# Consumer migration: core 0.3.0
 
-This contract guides adoption of core 0.2.0 and its retained 0.1 capture API; it is not evidence of
-changes in downstream repos. Time's resume replaces its duplicate reader after
-core publication under separate authorization. Downstream implementation and
-publication remain separate work.
+Transport behavior is retained subject to the explicit public-type identity break
+below. Downstream adoption and publishing require their own authorization.
+
+## Core 0.2 to 0.3: public dependency and owning reader
+
+Core 0.3 changes the only registry dependency to irig106-types ^0.2, default
+features off, locked to verified 0.2.0. Public Rtc (including Header::rtc()) now has
+that crate identity; update downstream direct types dependencies together. A types
+0.1 Rtc and a types 0.2 Rtc are distinct even when bytes match. Prefer the shared
+core re-export or a consistent types ^0.2 dependency, not implicit casts/conversion.
+
+Use Packet::packet_facts() or PacketInfo::packet_facts(), then pass &PacketFacts
+and separately borrowed DATA to tmats/validator. The adapter preserves all nine
+raw observations and packet-sync offset, including unknown type/version/flags.
+It allocates/copies no payload and retains no owner; captured prefixes do not
+change facts.data_length(). Keep integrity/admission/recovery and capture coverage
+explicitly alongside facts. Coalesced metadata uses the same adapter; avoid double
+inventory. No completed facts adapter is added for provisional chunks or drains.
+
+This is an intentional Cargo 0.x minor break. cargo-semver-checks 0.51.0 does
+not detect the foreign-type identity change; the compiler fixture accepts types
+0.2 and rejects a types-0.1 Rtc assignment with E0308. Tool success is not a claim
+of source compatibility. See [the current audit](coverage-0.3.md).
+
+Core 0.3 changes BlockPool's default budget to **320 MiB** (owner 2026-11-29).
+Use BlockPool::new(bytes) to keep a caller-chosen lower bound. Lazy construction
+still touches no payload blocks; explicit maximum-setup coalescing can now fit at
+defaults. CreditInventory describes each PacketBuf/CoalescedPacket's pinned cost,
+not just DATA bytes; do not add it again to the same pool's accounted total.
+Existing WholePacketReader retains its deadline/nonblocking discipline while
+holding prior packets. Opt into ProtectedReader to own/reuse the reader buffer:
+next_packet(deadline), packet(), and try_transfer_into(&mut prepared_empty_receiver).
+ReserveLimits defaults R to H-rounded block/lease charge; explicit lower bounds
+can cause positioned BudgetTooSmall, followed by an explicit drain/chunk or stop.
+Do not move the reader's buffer to workers; transfer into prepaid receivers and
+sum their credits(). No per-holder quotas; arbitrary retention can still refuse.
+Construction must establish R before other users fill general credits.
+
+## Historical core 0.1 to 0.2 transport migration
+
+The mappings below remain useful with the current types-0.2 family and B=320 MiB.
+Explicit 0.2 defaults/dependencies are historical, not current guidance.
 
 ## Retained capture API / time's promoted transport
 
 The source is [time 5899806 input.rs](https://github.com/TelemetryWorks/irig106-time/blob/5899806ae684ed38d8cad8f422cabb3d47c6be0f/apps/irig106-time-cli/src/input.rs),
 with review lineage in [provenance](provenance.md). The structural reader moved;
 time conversion, TF/calendar policy, semantic joins, command reports and finding
-severities stay with time. Core's sole ecosystem dependency is types 0.1 with
-default features off; it re-exports the same Rtc vocabulary.
+severities stay with time. Core 0.2 used types 0.1, defaults off; core 0.3 uses types 0.2 as described above.
 
 | Seed consumer concern | Core contract |
 | --- | --- |
@@ -108,7 +145,7 @@ partition; Unconfirmed(ExactEof) retains its uncertainty. See [API scope](api.md
   Use WholePacketReader + reusable PacketBuf explicitly when full frames are needed.
   One owner per in-flight packet; borrow contiguous()/spans inside workers and
   return owners without waiting on a merger holding their input credits.
-- Construct BlockPool and WholePolicy explicitly. Defaults H=128 MiB, B=256 MiB,
+- Construct BlockPool and WholePolicy explicitly. Historical 0.2 defaults H=128 MiB, B=256 MiB,
   512 KiB blocks, 64 KiB read-ahead and 4 KiB cutoff do not preallocate H/B.
   A tiny whole packet still occupies a block; queue depth needs its own bound.
   Ordinary returns retain warm capacity, not an automatic eight-block idle cap.
@@ -126,8 +163,8 @@ partition; Unconfirmed(ExactEof) retains its uncertainty. See [API scope](api.md
   into_inner discards pending header/read-ahead; do not resume from its physical
   cursor as though it were a packet boundary.
 - Check contiguous() before coalesce_until, which always copies even one block.
-  Budget includes source blocks plus new copy/metadata, and default B refuses a
-  maximum-setup copy. Copy credit shortage is immediate WouldBlock; its deadline
+  Budget includes source blocks plus new copy/metadata; historical B=256 MiB
+  refuses a maximum-setup copy, while 0.3 B=320 MiB can fit one. Copy credit shortage is immediate WouldBlock; its deadline
   bounds the copy, not a credit wait. Inspect original OR copy, never both.
 - drain_next is an explicit reported omission. next_chunks borrows fixed 4 KiB
   provisional spans only for the callback; stage output until returned End and
@@ -141,42 +178,6 @@ partition; Unconfirmed(ExactEof) retains its uncertainty. See [API scope](api.md
   revision evidence; pipes need explicit oversoft StreamOptIn. UDP reassembly,
   packet loss/order policy and async scheduling remain outside core.
 
-Core's registry requirement remains irig106-types ^0.1 (default features off),
-locked to 0.1.0. Core uses/re-exports Rtc; types 0.2 is neither required nor in
-this release set. Downstream crates may keep types 0.1, and no cross-repository
-version bump or publication was performed here. See [coverage/open limits](coverage-0.2.md)
-and [the streaming protocol](streaming.md) before choosing a delivery mode.
-
-
-## Core 0.3 development: public types 0.2 migration
-
-This slice changes the only registry dependency to irig106-types ^0.2, default
-features off, locked to verified 0.2.0. Public Rtc (including Header::rtc()) now has
-that crate identity; update downstream direct types dependencies together. A types
-0.1 Rtc and a types 0.2 Rtc are distinct even when bytes match. Prefer the shared
-core re-export or a consistent types ^0.2 dependency, not implicit casts/conversion.
-
-Use Packet::packet_facts() or PacketInfo::packet_facts(), then pass &PacketFacts
-and separately borrowed DATA to tmats/validator. The adapter preserves all nine
-raw observations and packet-sync offset, including unknown type/version/flags.
-It allocates/copies no payload and retains no owner; captured prefixes do not
-change facts.data_length(). Keep integrity/admission/recovery and capture coverage
-explicitly alongside facts. Coalesced metadata uses the same adapter; avoid double
-inventory. No completed facts adapter is added for provisional chunks or drains.
-
-This is 0.3.0-dev.0, not a release candidate. See [type-migration evidence](verification-v03-types.md);
-subsequent slices add the approved budget and protected reader below.
-
-Core 0.3 changes BlockPool's default budget to **320 MiB** (owner 2026-11-29).
-Use BlockPool::new(bytes) to keep a caller-chosen lower bound. Lazy construction
-still touches no payload blocks; explicit maximum-setup coalescing can now fit at
-defaults. CreditInventory describes each PacketBuf/CoalescedPacket's pinned cost,
-not just DATA bytes; do not add it again to the same pool's accounted total.
-Existing WholePacketReader retains its deadline/nonblocking discipline while
-holding prior packets. Opt into ProtectedReader to own/reuse the reader buffer:
-next_packet(deadline), packet(), and try_transfer_into(&mut prepared_empty_receiver).
-ReserveLimits defaults R to H-rounded block/lease charge; explicit lower bounds
-can cause positioned BudgetTooSmall, followed by an explicit drain/chunk or stop.
-Do not move the reader's buffer to workers; transfer into prepaid receivers and
-sum their credits(). No per-holder quotas; arbitrary retention can still refuse.
-Construction must establish R before other users fill general credits.
+Core 0.2's registry dependency was types ^0.1. Current core 0.3 consumers use
+types ^0.2 or core's re-export. No downstream repository is changed or certified
+here. See [coverage/open limits](coverage-0.3.md) and [streaming](streaming.md).
