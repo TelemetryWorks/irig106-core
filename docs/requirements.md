@@ -5,7 +5,7 @@ public vocabulary in place of 0.2's types ^0.1; see [slice evidence](verificatio
 The rows below retain their 0.2 mode-specific verification history. New
 L2-TYP-003 / L3-TYP-003 trace this breaking dependency/adaptation step.
 The 320 MiB default and private reserve accounting are implemented in slice 3;
-the owning protected-reader guarantee remains slice 4, not earned by unit models.
+the owning-reader integration follows in slice 4 with separate evidence below.
 
 | ID | Parent / oracle | 0.3 type-migration clause |
 | --- | --- | --- |
@@ -20,6 +20,13 @@ the owning protected-reader guarantee remains slice 4, not earned by unit models
 | L3-MEM-003 | L2-MEM-003 | Independent frame/copy/empty inventory, default geometry, existing warmed-allocation and four-worker reuse; maximum setup/copy at defaults and negative caller-lowered 256 MiB case in CI. |
 | L2-RES-003 | L1-CORE-002, L2-HOT-008, L2-COA-010 | Private primitives preserve W+A+C+I<=B and W+R+C<=B, A<=R, with idle backing R first; protect workspace, exclude incompatible assemblies, roll back failure and defer retirement until reader leases return. |
 | L3-RES-003 | L2-RES-003 | Lazy/exact/one-byte-short/overflow, general saturation, no constructor/copy invasion or failed-copy eviction, idle reuse, cancellation during unlocked allocation and delayed retirement. Unit-model credit proof only; owning-reader/transfer, large pair/platform/RSS qualification remain slices 4/5. |
+
+0.3 owning-reader overlay:
+
+| ID | Parent / oracle | Integration clause |
+| --- | --- | --- |
+| L2-RDR-003 | L2-RES-003, L2-HOT-008 | Own reader buffer/workspace; default R=ceil(H/BLOCK_BYTES) charged blocks. No credit wait within R. Atomic zero-copy transfer into prepaid receivers preserves R/workspace and refuses unchanged; no holder accounts. Protected source copies count source in R, new bytes in C. |
+| L3-RDR-003 | L2-RDR-003 | Pointer-exact transfer/reuse; zero warm allocations; C-saturated next-frame progress; positioned lowered-R refusal with explicit drain/chunks; empty/recovery/tail/source-change/probe/Interrupted/cancel/deadline behavior. Real held 128 MiB + next 128 MiB at default B=320 MiB, plus typed transfer refusal at lowered 256 MiB. Execute full-size pair on Linux/macOS/Windows and Windows i686; isolated 64-bit pair ceiling 288 MiB, extra touched 64 MiB control must fail. |
 
 0.2.0 release-candidate scope includes all planned whole-packet features while
 preserving the 0.1 capture contract. [The coverage audit](coverage-0.2.md) maps

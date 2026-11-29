@@ -2021,3 +2021,37 @@ fn partial_capture_facts_allocate_nothing() {
         assert_eq!(count, 0);
     });
 }
+
+#[test]
+fn protected_reader_and_prepared_transfer_allocate_zero_after_warmup() {
+    watchdog(Duration::from_secs(5), || {
+        let pool = BlockPool::with_defaults().unwrap();
+        let mut receiver = PacketBuf::new(pool.clone()).unwrap();
+        let bytes = (0..34).flat_map(|_| frame(28, 0, 1, 0)).collect::<Vec<_>>();
+        let mut r = ProtectedReader::stream(
+            Cursor::new(bytes),
+            WholePolicy::new(),
+            pool,
+            ReserveLimits::new().with_progress_blocks(1),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            r.next_packet(deadline()).unwrap();
+            r.try_transfer_into(&mut receiver).unwrap();
+            receiver.clear();
+        }
+        ALLOCATIONS.with(|c| c.set(Some(0)));
+        for _ in 0..32 {
+            assert!(matches!(
+                r.next_packet(deadline()).unwrap(),
+                Some(WholeEvent::Packet)
+            ));
+            std::hint::black_box(r.packet().unwrap().credits());
+            r.try_transfer_into(&mut receiver).unwrap();
+            std::hint::black_box(receiver.data_spans().next().unwrap());
+            receiver.clear();
+        }
+        let count = ALLOCATIONS.with(|c| c.replace(None).unwrap());
+        assert_eq!(count, 0);
+    });
+}

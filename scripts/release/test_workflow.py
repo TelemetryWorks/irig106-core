@@ -49,6 +49,7 @@ class WorkflowContract(unittest.TestCase):
         for command in [
             "python3 scripts/test_whole_resources.py",
             "--test whole --locked maximum_setup_fits_default_h_and_b -- --ignored --exact",
+            "--test protected --locked default_held_max_setup_then_max_packet_is_admitted -- --ignored --exact --test-threads=1",
             "--example ordered --locked",
             "python3 scripts/test_ordered_example.py target/debug/examples/ordered",
             "--example whole_resources --release --locked",
@@ -59,9 +60,10 @@ class WorkflowContract(unittest.TestCase):
 
     def test_types_adapter_runs_on_msrv_before_candidate_packaging(self):
         source = self.jobs["build"]
-        command = "cargo +1.85.0 test -p irig106-core --test packet_facts --locked"
-        self.assertIn(command, source)
-        self.assertLess(source.index(command), source.index("name: Package and verify packaged source"))
+        for target in ["packet_facts", "protected"]:
+            command = f"cargo +1.85.0 test -p irig106-core --test {target} --locked"
+            self.assertIn(command, source)
+            self.assertLess(source.index(command), source.index("name: Package and verify packaged source"))
 
     def test_exact_job_permissions_and_dependencies(self):
         expected = {"gate": {"contents: read", "actions: read"}, "build": {"contents: read"},

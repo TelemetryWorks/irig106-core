@@ -84,6 +84,7 @@ jobs:
           cargo +"$RELEASE_RUST_VERSION" test --workspace --locked
           cargo +1.85.0 check --workspace --locked
           cargo +1.85.0 test -p irig106-core --test packet_facts --locked
+          cargo +1.85.0 test -p irig106-core --test protected --locked
           cargo +"$RELEASE_RUST_VERSION" clippy --workspace --locked --all-targets -- -D warnings
           cargo +"$RELEASE_RUST_VERSION" fmt --all -- --check
           RUSTDOCFLAGS='-D warnings' cargo +"$RELEASE_RUST_VERSION" doc --workspace --locked --no-deps
@@ -91,6 +92,7 @@ jobs:
           python3 scripts/test_rss_probe.py
           python3 scripts/test_whole_resources.py
           cargo +"$RELEASE_RUST_VERSION" test -p irig106-core --test whole --locked maximum_setup_fits_default_h_and_b -- --ignored --exact
+          cargo +"$RELEASE_RUST_VERSION" test -p irig106-core --test protected --locked default_held_max_setup_then_max_packet_is_admitted -- --ignored --exact --test-threads=1
           cargo +"$RELEASE_RUST_VERSION" test -p irig106-core --example ordered --locked
           cargo +"$RELEASE_RUST_VERSION" build -p irig106-core --example ordered --locked
           python3 scripts/test_ordered_example.py target/debug/examples/ordered

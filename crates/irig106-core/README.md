@@ -5,8 +5,9 @@ Chapter 11 layout. The library is safe, std-only Rust (edition 2024, MSRV 1.85).
 Its sole dependency is published irig106-types ^0.2, defaults off, including
 shared re-exported Rtc and PacketFacts. This intentionally changes public type
 identity from core 0.2. The pool defaults to B=320 MiB and exposes per-buffer
-credit snapshots. Reserve accounting is private; the protected owning-reader
-API remains the next slice, not a guarantee of the current WholePacketReader.
+credit snapshots. ProtectedReader owns reusable packet storage and a virtual
+reader reserve; zero-copy transfers preserve its workspace and next-frame capacity.
+WholePacketReader retains its legacy deadline/nonblocking credit discipline.
 No development-version publication is authorized.
 
 Packet::packet_facts() and PacketInfo::packet_facts() copy nine scalar primary

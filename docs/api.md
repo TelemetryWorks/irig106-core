@@ -2,7 +2,7 @@
 
 This slice uses published types 0.2, intentionally breaking public Rtc identity
 from core 0.2. Default B is now 320 MiB with per-buffer credit snapshots and private
-reserve accounting. The owning protected-reader API is the next slice; current
+reserve accounting. ProtectedReader adds owning/reserved delivery; existing
 WholePacketReader still uses legacy assembly, with no protected progress guarantee.
 [Migration evidence](verification-v03-types.md) distinguishes this slice from a
 complete 0.3 release candidate.
@@ -521,11 +521,40 @@ PoolStats adds reserved_bytes (virtual R), reader_bytes (A), and general_bytes
 (C); idle is excluded from A/C. Without a protected session, R=A=0. Actual
 used_bytes never includes a virtual reserve a second time.
 
-Reserve registration/reader block classes are private until the owning reader
-protects its reusable buffer/workspace and implements atomic receiver transfer
-in slice 4. PolicyConflict distinguishes incompatible assembly. The accounting
-uses W+A+C+I <= B and W+R+C <= B, A <= R, under the existing mutex. Idle backs
-R first; copies can evict only excess idle. Late constructors cannot invade R.
-Dropping registration keeps R until its outstanding assembly/blocks return.
-No holder accounts/ceilings or public reserve constructor are added here.
-See [scoped evidence and remaining work](verification-v03-reserve.md).
+ProtectedReader::stream / seek_checked take source, WholePolicy, BlockPool and
+ReserveLimits::new()/Default. Default R covers H rounded up to blocks, including
+lease charge; with_progress_blocks(n) explicitly selects another nonzero bound.
+Construction registers its reusable PacketBuf/read-ahead/control workspace before
+R. It is lazy and fallible, with rollback. Existing sessions or incompatible
+assemblies give PolicyConflict; no per-holder accounts or quotas are added.
+
+next_packet(deadline) clears the previous packet and returns WholeEvent; packet()
+borrows complete PacketBuf only. Within R and normal H/source admission, the reader
+never waits for other owners' credits. A frame exceeding R gets positioned typed
+BudgetTooSmall; retry re-refuses it. Explicit drain_next/next_chunks or stopping
+remain available, never automatic fallback. H and target refusals are unchanged.
+Cooperative cancellation and deadlines are checked during recovery/short/Interrupted
+reads and before packet commitment, without new mutex acquisitions (an atomic
+cancel signal mirrors pool cancellation). They cannot interrupt blocking I/O,
+source callbacks/probes or allocator/page faults. These errors are terminal;
+there is no resume from a partially consumed body. into_inner stops the session
+and discards pending read-ahead, as on WholePacketReader.
+
+Prepare empty same-pool PacketBuf receivers before pressure. try_transfer_into
+moves leases/metadata without payload copy, descriptor allocation or credit wait.
+The reader keeps its descriptors/workspace; successful transfer leaves packet()
+None. Transfer checks W+R+C+q<=B under one mutex; impossible q gives BudgetTooSmall,
+temporary contention WouldBlock. Wrong-pool/nonempty receivers give InvalidRequest.
+Every refusal preserves both owners. Retained DATA may pin full blocks; sum
+credits() only once per owner. Returning receivers releases general C, not R.
+Coalescing remains explicit/non-waiting and charges a protected source inside R,
+plus the new copy in C. Legacy #28 credit-waiter fairness is unchanged. General
+copies/constructors cannot invade R; idle backs R first and is counted once.
+
+Default 320 MiB admits a held 128 MiB packet plus the next 128 MiB packet with
+actual workspace charged. Caller-lowered 256 MiB refuses that transfer but leaves
+the complete reader packet intact; it still protects next-frame capacity after
+returning it. This is not an all-retention, OS-memory or payload-conformance promise.
+Tmats setup copy-out remains in its own ledger. See [accounting](verification-v03-reserve.md)
+and [integration/CI scope](verification-v03-reader.md); broad concurrent/session
+qualification and release reconciliation remain later slices.

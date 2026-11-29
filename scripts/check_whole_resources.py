@@ -11,9 +11,10 @@ import tempfile
 import threading
 
 # Active pressure has B=16 MiB; allow 8 MiB for process/allocator/thread overhead.
-CASES = {"chunk": 12, "drain": 12, "bogus": 12, "admit": 80, "setup": 144, "refuse": 12,
+# Pair touches two 128 MiB payloads; 32 MiB margin, not B+margin.
+CASES = {"pair": 288, "chunk": 12, "drain": 12, "bogus": 12, "admit": 80, "setup": 144, "refuse": 12,
          "pressure-baseline": 12, "pressure": 16 + 8, "recovery": 12, "coalesce": 272}
-PHASES = {"chunk": ["cold", "chunked", "resumed"], "drain": ["cold", "drained", "resumed"], "coalesce": ["cold", "accepted", "coalesced", "trimmed"], "pressure-baseline": ["cold"], "bogus": ["cold", "short"], "admit": ["cold", "accepted", "trimmed"],
+PHASES = {"pair": ["cold", "held", "pair", "trimmed"], "chunk": ["cold", "chunked", "resumed"], "drain": ["cold", "drained", "resumed"], "coalesce": ["cold", "accepted", "coalesced", "trimmed"], "pressure-baseline": ["cold"], "bogus": ["cold", "short"], "admit": ["cold", "accepted", "trimmed"],
           "setup": ["cold", "accepted", "trimmed"], "refuse": ["cold", "refused"],
           "pressure": ["cold", "blocked", "trimmed"], "recovery": ["cold", "recovered", "tail"]}
 
@@ -33,6 +34,11 @@ def validate(sample, memory_kib, ceiling_kib):
     coalesced = int(sample.get("coalesced", "0"))
     assert coalesced >= 0 and int(sample["used"]) >= blocks * 524288 + coalesced, sample
     phase = sample["phase"]
+    if phase in ["held", "pair"]:
+        assert int(sample["reserved"]) > 128 * 1024 * 1024, sample
+        assert int(sample["general"]) > 128 * 1024 * 1024, sample
+        assert idle == 0 and blocks == (256 if phase == "held" else 512), sample
+        assert int(sample["reader"]) == (0 if phase == "held" else int(sample["reserved"])), sample
     if phase == "coalesced":
         assert blocks == 256 and coalesced > 128 * 1024 * 1024, sample
     else:

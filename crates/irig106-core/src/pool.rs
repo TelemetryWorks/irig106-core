@@ -1,9 +1,13 @@
 //! Shared block storage and protected entitlement accounting.
 mod reserve;
+pub(crate) use reserve::ReaderReserve;
 use std::{
     collections::TryReserveError,
     fmt, mem,
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 /// Fixed payload capacity, including future packet headers/trailer.
@@ -120,6 +124,7 @@ enum WaitFor {
 #[derive(Debug)]
 struct Shared {
     state: Mutex<State>,
+    cancel_signal: AtomicBool,
     changed: Condvar,
     budget: usize,
     fixed: usize,
@@ -219,6 +224,7 @@ impl BlockPool {
                     #[cfg(test)]
                     wakes: 0,
                 }),
+                cancel_signal: AtomicBool::new(false),
                 changed: Condvar::new(),
                 budget,
                 fixed,
@@ -406,6 +412,13 @@ impl BlockPool {
             bytes,
         })
     }
+    pub(crate) fn check_cancelled(&self) -> Result<(), PoolError> {
+        if self.shared.cancel_signal.load(Ordering::Acquire) {
+            Err(PoolError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
     pub(crate) fn live(&self) -> Result<(), PoolError> {
         if self.lock()?.cancelled {
             Err(PoolError::Cancelled)
@@ -416,13 +429,14 @@ impl BlockPool {
     pub(crate) fn coalescing(
         &self,
         bytes: usize,
-        source_blocks: usize,
+        general_source_blocks: usize,
     ) -> Result<CoalescedLease, PoolError> {
         let mut state = self.lock()?;
         if state.cancelled {
             return Err(PoolError::Cancelled);
         }
-        let needed = source_blocks
+        // Protected source blocks are already covered by R.
+        let needed = general_source_blocks
             .checked_mul(UNIT)
             .and_then(|n| n.checked_add(bytes))
             .and_then(|n| n.checked_add(self.shared.fixed))
@@ -487,6 +501,7 @@ impl BlockPool {
     pub fn cancel(&self) -> Result<(), PoolError> {
         let mut state = self.lock()?;
         state.cancelled = true;
+        self.shared.cancel_signal.store(true, Ordering::Release);
         let idle = state.idle.len();
         state.idle.clear();
         state.allocated -= idle;
@@ -665,6 +680,9 @@ pub struct PooledBlock {
     reader: bool,
 }
 impl PooledBlock {
+    pub(crate) fn is_reader(&self) -> bool {
+        self.reader
+    }
     /// Initialized capacity; contents are not necessarily valid packet bytes.
     pub fn storage(&self) -> &[u8] {
         &self.bytes

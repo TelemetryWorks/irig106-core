@@ -164,14 +164,19 @@ change facts.data_length(). Keep integrity/admission/recovery and capture covera
 explicitly alongside facts. Coalesced metadata uses the same adapter; avoid double
 inventory. No completed facts adapter is added for provisional chunks or drains.
 
-This is 0.3.0-dev.0, not a release candidate or a completed reserve implementation.
-The approved 320 MiB default and protected reader arrive in later reviewed slices;
-current pool behavior remains the 0.2 baseline. See [this slice's evidence](verification-v03-types.md).
+This is 0.3.0-dev.0, not a release candidate. See [type-migration evidence](verification-v03-types.md);
+subsequent slices add the approved budget and protected reader below.
 
 Core 0.3 changes BlockPool's default budget to **320 MiB** (owner 2026-11-29).
 Use BlockPool::new(bytes) to keep a caller-chosen lower bound. Lazy construction
 still touches no payload blocks; explicit maximum-setup coalescing can now fit at
 defaults. CreditInventory describes each PacketBuf/CoalescedPacket's pinned cost,
 not just DATA bytes; do not add it again to the same pool's accounted total.
-Protected-reader integration is still a separate slice; existing readers retain
-their deadline/nonblocking discipline while holding previous packets.
+Existing WholePacketReader retains its deadline/nonblocking discipline while
+holding prior packets. Opt into ProtectedReader to own/reuse the reader buffer:
+next_packet(deadline), packet(), and try_transfer_into(&mut prepared_empty_receiver).
+ReserveLimits defaults R to H-rounded block/lease charge; explicit lower bounds
+can cause positioned BudgetTooSmall, followed by an explicit drain/chunk or stop.
+Do not move the reader's buffer to workers; transfer into prepaid receivers and
+sum their credits(). No per-holder quotas; arbitrary retention can still refuse.
+Construction must establish R before other users fill general credits.

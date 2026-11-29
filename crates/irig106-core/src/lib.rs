@@ -80,6 +80,6 @@ pub use admission::{
 pub use whole::{
     CHUNK_BYTES, ChunkAbort, ChunkAbortKind, ChunkEnd, ChunkError, ChunkEvent, ChunkFailure,
     ChunkOutcome, ChunkStart, CoalescedPacket, CoalescingEvidence, DrainDisposition, DrainError,
-    DrainEvent, DrainReason, DrainReport, PacketBuf, PacketChunk, PacketInfo, WholeEvent,
-    WholePacketReader,
+    DrainEvent, DrainReason, DrainReport, PacketBuf, PacketChunk, PacketInfo, ProtectedReader,
+    ReserveLimits, WholeEvent, WholePacketReader,
 };
