@@ -38,6 +38,13 @@ class WholeResources(unittest.TestCase):
         for changed in [dict(blocks="0"),dict(reader="0"),dict(coalesced="0"),dict(used=str(256*1024*1024))]:
             with self.subTest(changed=changed),self.assertRaises(AssertionError):
                 validate(sample|changed,326*1024,336*1024)
+        # Keep payload/accounting checks satisfied: only near-B saturation fails.
+        slack = sample | dict(used=str(319*1024*1024),
+                              coalesced=str(190*1024*1024+512*1024),
+                              general=str(190*1024*1024+512*1024))
+        self.assertGreaterEqual(int(slack["used"]), 256*524288+int(slack["coalesced"]))
+        with self.assertRaises(AssertionError):
+            validate(slack,326*1024,336*1024)
         with self.assertRaises(MemoryCeilingExceeded):
             validate(sample, (320+32)*1024,336*1024)
 
