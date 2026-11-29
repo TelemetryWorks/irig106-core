@@ -272,6 +272,7 @@ fn mixed_ordinary_frames_allocate_zero_after_warmup_case() {
             buf.info().unwrap().header.packet_length()
         );
         std::hint::black_box(facts);
+        std::hint::black_box(buf.credits());
     }
     buf.clear();
     let count = ALLOCATIONS.with(|c| c.replace(None).unwrap());
@@ -519,13 +520,17 @@ fn maximum_setup_fits_default_h_and_b() {
     );
 }
 fn maximum_setup_fits_default_h_and_b_case() {
+    maximum_setup_budget(DEFAULT_POOL_BUDGET, true);
+    maximum_setup_budget(256 * 1024 * 1024, false);
+}
+fn maximum_setup_budget(budget: usize, copy_fits: bool) {
     let mut header = frame(28, 0, 1, 0);
     header[4..8].copy_from_slice(&DEFAULT_HARD_LIMIT.to_le_bytes());
     let sum = header[..22].chunks_exact(2).fold(0u16, |s, w| {
         s.wrapping_add(u16::from_le_bytes([w[0], w[1]]))
     });
     header[22..24].copy_from_slice(&sum.to_le_bytes());
-    let pool = BlockPool::with_defaults().unwrap();
+    let pool = BlockPool::new(budget).unwrap();
     let mut buf = PacketBuf::new(pool.clone()).unwrap();
     let mut r = WholePacketReader::stream(
         SetupSource {
@@ -548,10 +553,18 @@ fn maximum_setup_fits_default_h_and_b_case() {
     assert_eq!(buf.frame_spans().last().unwrap()[BLOCK_BYTES - 1], 0x5a);
     assert!(pool.stats().unwrap().used_bytes <= DEFAULT_POOL_BUDGET);
     let before = pool.stats().unwrap().used_bytes;
-    assert!(matches!(
-        buf.coalesce_until(deadline()),
-        Err(PoolError::BudgetTooSmall { .. })
-    ));
+    if copy_fits {
+        let copy = buf.coalesce_until(deadline()).unwrap();
+        assert_eq!(copy.frame().len(), 134_217_728);
+        assert_eq!(copy.frame()[134_217_727], 0x5a);
+        assert!(pool.stats().unwrap().used_bytes <= budget);
+        drop(copy);
+    } else {
+        assert!(matches!(
+            buf.coalesce_until(deadline()),
+            Err(PoolError::BudgetTooSmall { .. })
+        ));
+    }
     assert_eq!(pool.stats().unwrap().used_bytes, before);
     assert_eq!(pool.stats().unwrap().coalesced_bytes, 0);
     buf.clear();

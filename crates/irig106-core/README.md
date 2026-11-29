@@ -4,8 +4,9 @@ Development snapshot **irig106-core 0.3.0-dev.0** supplies structural Chapter 10
 Chapter 11 layout. The library is safe, std-only Rust (edition 2024, MSRV 1.85).
 Its sole dependency is published irig106-types ^0.2, defaults off, including
 shared re-exported Rtc and PacketFacts. This intentionally changes public type
-identity from core 0.2. Protected-reader reserve / approved B=320 MiB are later
-slices, not implemented by this migration; the current pool remains B=256 MiB.
+identity from core 0.2. The pool defaults to B=320 MiB and exposes per-buffer
+credit snapshots. Reserve accounting is private; the protected owning-reader
+API remains the next slice, not a guarantee of the current WholePacketReader.
 No development-version publication is authorized.
 
 Packet::packet_facts() and PacketInfo::packet_facts() copy nine scalar primary
@@ -23,7 +24,7 @@ caps are explicit. NoCompletePacket and tails preserve observed progress.
 
 WholePacketReader and reusable PacketBuf add complete-frame delivery. BlockPool
 uses lazy 512 KiB blocks. WholePolicy defaults H to 128 MiB and BlockPool defaults
-B to 256 MiB, independently caller-overridable. No reservation derives from
+B to 320 MiB, independently caller-overridable. No reservation derives from
 declared Packet Length; growth follows received bytes with one bounded provisional
 block. Ordinary standard-sized packets (P <= 512 KiB) fit one contiguous slice;
 larger packets expose borrowed spans. One fixed budgeted

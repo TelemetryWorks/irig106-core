@@ -3,13 +3,23 @@
 **0.3 development overlay:** owner 2026-11-29 authorizes one published types ^0.2
 public vocabulary in place of 0.2's types ^0.1; see [slice evidence](verification-v03-types.md).
 The rows below retain their 0.2 mode-specific verification history. New
-L2-TYP-003 / L3-TYP-003 trace this breaking dependency/adaptation step; approved
-320 MiB / protected-reader work remains later slices, not earned by these tests.
+L2-TYP-003 / L3-TYP-003 trace this breaking dependency/adaptation step.
+The 320 MiB default and private reserve accounting are implemented in slice 3;
+the owning protected-reader guarantee remains slice 4, not earned by unit models.
 
 | ID | Parent / oracle | 0.3 type-migration clause |
 | --- | --- | --- |
 | L2-TYP-003 | L1-CORE-001, L1-CORE-007 | One registry types ^0.2 dependency, defaults off, shared public Rtc/PacketFacts. Packet/PacketInfo adapters preserve all nine scalar header/offset observations without allocation, payload copying or inferred trust/edition. Keep capture/integrity/admission evidence separate. |
 | L3-TYP-003 | L2-TYP-003 | Independent literal header and raw-flag matrix, capture/whole/coalesced identity, declared length despite partial capture, full u32 lengths/u64 offset, zero warmed adapter allocations, MSRV consumer fixture and verified archive/registry boundary. |
+
+0.3 accounting overlay (the 0.2 defaults/verification below remain historical):
+
+| ID | Parent / oracle | 0.3 accounting clause |
+| --- | --- | --- |
+| L2-MEM-003 | L1-CORE-002, L2-HOT-008 | Default B=335,544,320; O(1) per-buffer inventory distinguishes complete frame/DATA bytes from pinned blocks, leases and workspace without allocation or new locks. |
+| L3-MEM-003 | L2-MEM-003 | Independent frame/copy/empty inventory, default geometry, existing warmed-allocation and four-worker reuse; maximum setup/copy at defaults and negative caller-lowered 256 MiB case in CI. |
+| L2-RES-003 | L1-CORE-002, L2-HOT-008, L2-COA-010 | Private primitives preserve W+A+C+I<=B and W+R+C<=B, A<=R, with idle backing R first; protect workspace, exclude incompatible assemblies, roll back failure and defer retirement until reader leases return. |
+| L3-RES-003 | L2-RES-003 | Lazy/exact/one-byte-short/overflow, general saturation, no constructor/copy invasion or failed-copy eviction, idle reuse, cancellation during unlocked allocation and delayed retirement. Unit-model credit proof only; owning-reader/transfer, large pair/platform/RSS qualification remain slices 4/5. |
 
 0.2.0 release-candidate scope includes all planned whole-packet features while
 preserving the 0.1 capture contract. [The coverage audit](coverage-0.2.md) maps

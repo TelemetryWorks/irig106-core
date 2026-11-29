@@ -79,6 +79,17 @@ pub struct CoalescedPacket {
     _lease: crate::pool::CoalescedLease,
 }
 impl CoalescedPacket {
+    /// Snapshot this copy's capacity/metadata credits; no allocation or pool lock.
+    pub fn credits(&self) -> CreditInventory {
+        CreditInventory {
+            frame_bytes: self.bytes.len(),
+            data_bytes: self.info.header.data_length() as usize,
+            pinned_capacity_bytes: self.bytes.capacity(),
+            lease_bytes: mem::size_of::<Self>(),
+            workspace_bytes: 0,
+            charged_bytes: self.evidence.charged_bytes,
+        }
+    }
     /// Borrow the entire original frame, without another copy.
     pub fn frame(&self) -> &[u8] {
         &self.bytes
@@ -132,6 +143,27 @@ impl PacketBuf {
             pool,
             _workspace: workspace,
         })
+    }
+    /// Snapshot owned block capacity and permanent workspace, without a pool lock.
+    /// Keep the owner alive while borrowing DATA; snapshots do not reserve credits.
+    pub fn credits(&self) -> CreditInventory {
+        let pinned_capacity_bytes = self.blocks.len() * BLOCK_BYTES;
+        let lease_bytes = self.blocks.len() * mem::size_of::<PooledBlock>();
+        let workspace_bytes = self._workspace.bytes();
+        CreditInventory {
+            frame_bytes: self
+                .info
+                .as_ref()
+                .map_or(0, |i| i.header.packet_length() as usize),
+            data_bytes: self
+                .info
+                .as_ref()
+                .map_or(0, |i| i.header.data_length() as usize),
+            pinned_capacity_bytes,
+            lease_bytes,
+            workspace_bytes,
+            charged_bytes: pinned_capacity_bytes + lease_bytes + workspace_bytes,
+        }
     }
     /// Complete-frame metadata, absent on empty/tail/error outcomes.
     pub fn info(&self) -> Option<&PacketInfo> {

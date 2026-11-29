@@ -167,3 +167,11 @@ inventory. No completed facts adapter is added for provisional chunks or drains.
 This is 0.3.0-dev.0, not a release candidate or a completed reserve implementation.
 The approved 320 MiB default and protected reader arrive in later reviewed slices;
 current pool behavior remains the 0.2 baseline. See [this slice's evidence](verification-v03-types.md).
+
+Core 0.3 changes BlockPool's default budget to **320 MiB** (owner 2026-11-29).
+Use BlockPool::new(bytes) to keep a caller-chosen lower bound. Lazy construction
+still touches no payload blocks; explicit maximum-setup coalescing can now fit at
+defaults. CreditInventory describes each PacketBuf/CoalescedPacket's pinned cost,
+not just DATA bytes; do not add it again to the same pool's accounted total.
+Protected-reader integration is still a separate slice; existing readers retain
+their deadline/nonblocking discipline while holding previous packets.

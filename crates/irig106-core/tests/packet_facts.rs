@@ -68,7 +68,10 @@ fn capture_whole_case() {
     assert_eq!(credits.pinned_capacity_bytes, BLOCK_BYTES);
     assert_eq!(credits.lease_bytes, std::mem::size_of::<PooledBlock>());
     assert!(credits.workspace_bytes >= std::mem::size_of::<PacketBuf>());
-    assert_eq!(credits.charged_bytes, credits.pinned_capacity_bytes + credits.lease_bytes + credits.workspace_bytes);
+    assert_eq!(
+        credits.charged_bytes,
+        credits.pinned_capacity_bytes + credits.lease_bytes + credits.workspace_bytes
+    );
     let f = buf.info().unwrap().packet_facts();
     check(f, 19);
     assert_eq!(buf.contiguous().unwrap().as_ptr(), ptr);
@@ -85,7 +88,14 @@ fn capture_whole_case() {
     assert_eq!(copied.workspace_bytes, 0);
     assert_eq!(copied.charged_bytes, copy.evidence().charged_bytes);
     buf.clear();
-    assert_eq!((buf.credits().frame_bytes, buf.credits().data_bytes, buf.credits().pinned_capacity_bytes), (0,0,0));
+    assert_eq!(
+        (
+            buf.credits().frame_bytes,
+            buf.credits().data_bytes,
+            buf.credits().pinned_capacity_bytes
+        ),
+        (0, 0, 0)
+    );
     assert_eq!(buf.credits().workspace_bytes, credits.workspace_bytes);
     assert_eq!(copy.info().packet_facts(), f); // Same packet, not another inventory observation.
     let mut capture = PacketReader::new(

@@ -47,8 +47,15 @@ fn explicit_copy_preserves_bytes_metadata_and_drop_credits() {
         drop(empty);
         let (mut source, bytes) = load(&pool);
         assert!(source.contiguous().is_none());
+        let pinned = source.credits();
+        assert_eq!(pinned.pinned_capacity_bytes, 2 * BLOCK_BYTES);
+        assert_eq!(
+            pinned.data_bytes,
+            source.info().unwrap().header.data_length() as usize
+        );
         let before = pool.stats().unwrap().used_bytes;
         let copy = source.coalesce_until(until()).unwrap();
+        assert_eq!(copy.credits().charged_bytes, copy.evidence().charged_bytes);
         assert_eq!(copy.frame(), bytes);
         assert_eq!(copy.data(), &bytes[36..bytes.len() - 7]);
         assert_eq!(copy.info().header, source.info().unwrap().header);
