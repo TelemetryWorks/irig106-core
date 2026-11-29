@@ -5,76 +5,136 @@ held-credit inventory and protected ordered-reader progress. The assignment stat
 that types 0.2 PacketFacts is unpublished. No implementation, dependency/version
 bump or release authorization is made here; existing 0.2 behavior stays unchanged.
 
-## Options and recommendation
+## Memory options and recommendation
 
-| Option | Benefit | Limitation |
+| Option | Benefit | Limitation / decision impact |
 | --- | --- | --- |
-| Per-PacketBuf snapshot + caller watermark | Small API; shows what retained DATA pins. | Other holders/copies/constructors can consume apparent headroom; no guaranteed reserve. |
-| Separate pools / explicit copy | Isolation with simpler accounting. | Holding a reader-pool buffer still pins it; isolation requires copying into separately bounded storage, with old+new cost. |
-| One pool, bounded holder accounts + exclusive reader reserve | Zero-copy hand-off, accurate ownership and enforceable progress. | Requires atomic attribution/admission across all allocation paths. |
+| Snapshots + caller watermark only | Small API; tmats sums held capacity. | Racy headroom; no enforced reader reserve. |
+| Reserve-only + per-buffer credits(), no holder accounts | Smaller core change; enforced R gives reader progress; tmats sums snapshots/limits its own ownership. | No core per-holder enforcement; tmats must maintain its own inventory correctly. Viable simpler alternative. |
+| No core memory change: existing 0.2 setup chunk transfer | Fixed 4 KiB scratch, no retained pool blocks or credit waits; copy DATA into a tmats-ledger-admitted document, commit only on End. | One extra DATA copy into document storage; overrides tmats ADR-0036's zero-extra-copy coordinator decision. Does not itself solve the shared-types migration. |
+| Separate pools / explicit copy | Strong isolation and simpler credit attribution. | Retaining a reader-pool buffer still pins it; independence requires an explicit copy, old+new memory and the same ADR-0036 override. |
+| One pool, holder accounts + protected reader reserve | Zero-extra-copy hand-off, exact per-holder limits and reader progress. | Larger API/admission change, including pre-registered descriptor storage. |
 
-**Recommend the third**, including per-buffer snapshots. Keep separate-pool
-copying as an explicit alternative, never automatic fallback. Core supplies
-accounting/capabilities; tmats owns retention/eviction, setup closure and queues.
+**Recommend the last** to honor Q22's core-enforced holder limits and ADR-0036's
+zero-extra-copy direction. Reserve-only remains the smaller alternative if the
+owner delegates holder accounting to tmats. Copying options need an explicit ADR
+override; never select them automatically. Core supplies capabilities; tmats owns
+retention/eviction, setup closure and separately bounded queues/output.
 
-## API sketch and invariant (Q22)
+## API sketch and protected storage (Q22)
 
-Illustrative names, not existing APIs; new policy/stats types use constructors,
-builders and non-exhaustive evidence:
+Illustrative names, not existing APIs; policies/stats use constructors/builders
+and non-exhaustive evidence:
 
 ```text
 PacketBuf::credits() / CoalescedPacket::credits() -> CreditInventory
 pool.progress_session(ProgressLimits, HolderLimits) -> Result<ProgressSession, PoolError>
-session.try_reader() -> Result<ReaderBudget, PoolError>    // exclusive ordered-reader capability
-session.holder(byte_cap) -> Result<HolderBudget, PoolError>
-holder.try_retain(PacketBuf) -> Result<HeldPacket, (RetainError, PacketBuf)>
+session.try_reader() -> Result<ReaderBudget, PoolError>    // one registered reader/buffer
+session.holder(HolderLimits::new(byte_cap, packet_slots).with_blocks_per_slot(...)) -> Result<HolderBudget, PoolError>
+holder.try_retain_from(&mut PacketBuf) -> Result<HeldPacket, RetainError>
 holder.try_coalesce(&HeldPacket, deadline) -> Result<HeldCoalesced, PoolError>
 HeldPacket::data_spans() -> borrows of this owned packet
-holder.stats() -> HolderStats                            // own held/limit
-session.stats() -> ProgressStats                         // protected/free/in-use
+holder.stats() -> HolderStats                            // own held/ceiling
+session.stats() -> ProgressStats                         // reserve/usage/idle
 ```
 
-A DATA span pins **whole block capacity and lease overhead**, not DATA length.
-Inventory separates valid bytes, payload capacity, lease charge and attributable
-workspace. Shared control is not charged per packet. Retention enforcement counts
-block/coalesced leases; registered reader/buffer/holder workspace is separately W.
-Own HeldPacket, then borrow spans; release/move while borrowed is rejected by safe
-Rust. Wrappers must not expose an uncharged owning buffer. Cloned handles share
-one account, not duplicated credits. Snapshots are diagnostic: try_retain checks
-pool identity, holder cap and reserve atomically, returning ownership on refusal.
+**Do not consume the reader's PacketBuf.** Session setup constructs and charges
+its reader buffer/descriptors/read-ahead/scratch before retention starts. Holder
+registration fallibly pre-charges bounded packet slots and block-descriptor
+capacity, without allocating payload blocks. try_retain_from moves only leases
+and complete metadata into a free holder slot, leaving the original empty reader
+PacketBuf, capacity and workspace in place. No replacement PacketBuf::new or cold
+per-packet descriptor allocation is needed. Missing slot/capacity/credits returns
+a typed refusal with the original reader packet unchanged; no slot growth from
+untrusted P. Held Drop releases leases and recycles the precharged slot.
 
-Let B be aggregate budget, W committed control/workspace, R protected reader
-entitlement, C all non-reader live credits. Enforce **W + R + C <= B**. R covers
-charged block-rounded capacity/leases for one maximum deliverable frame; scratch,
-read-ahead/descriptors are W. Pool accounting computes feasibility, not caller
-arithmetic. Idle capacity remains charged and is reusable/evictable; reservation
-is an entitlement, not additional storage or preallocation from declared P.
-Actual growth remains fallible and receive-driven with one provisional block.
+A DATA reference pins whole block capacity plus lease overhead, not DATA length.
+Inventory separates valid bytes, retained capacity/lease charges and workspace;
+shared control is not counted per packet. Retention caps count retained block/
+coalesced charges C; all registered control/descriptors are separately W. Reader
+workspace W_reader is a protected part of W, not available to holders. Wrappers
+expose borrows, never an uncharged owning buffer; cloning a handle shares its
+account. Borrow rules prevent move/release while spans live. Attribution and
+handoff feasibility are atomic under the pool lock, not based on snapshots or
+thread-ownership inference.
 
-After successful hand-off, a frame moves from reader attribution to C while R is
-preserved. Clearing/Drop returns credits exactly once. Guarantee capacity for the
-**next admitted frame after hand-off or return of the previous frame**. Before
-then, the delivered frame still occupies R; recursively reading while retaining
-it unclassified is not covered. Failed hand-off returns the frame: consume/release,
-explicitly copy within a separate budget, or stop; never wait holding reader input
-for retention credits. No thread-ownership inference or automatic eviction/drop.
+## Idle accounting, fairness and guarantee
 
-Recommend R covering H. A smaller explicit progress bound must also constrain
-that reader's whole admission: one block cannot guarantee an arbitrary H-sized
-packet. Unsupported frames get typed positioned refusal, not automatic chunks/
-drain. At H=128 MiB/B=256 MiB, a held maximum setup plus the next maximum frame
-needs **more than 256 MiB including W/leases**: reject that configuration/hand-off,
-or explicitly raise B/reduce retention or admission. This does not change defaults.
+All quantities are charged bytes, including lease/copy overhead:
 
-Bound holder count/metadata and charge registration fallibly. Constructors cannot
-increase W at R's expense; coalescing stays non-waiting, old+new charged to the
-holder/general side, never R. Legacy/unclassified allocation and assembly APIs
-must not bypass the reserve or steal its reader permit: reject incompatible use
-with a typed policy conflict while the session is active. Start without an
-incompatible assembly. A second reader needs another reserve/scheduling contract,
-not this guarantee. Caller decoder/output state needs separate bounds. Deadlines/
-cancellation stay cooperative; blocking I/O/callbacks, allocation failure and OS
-OOM/CPU starvation are outside a capacity-progress guarantee.
+```text
+B = total budget; W = committed workspace/control (including protected W_reader)
+R = reader payload/lease entitlement; A = actual reader payload/lease usage
+C = all non-reader live block/copy credits; I = charged reusable idle capacity
+actual_used = W + A + C + I <= B
+free_for_C = B - W - max(R, A) - C     // checked subtraction; never wrap
+idle_backing_R = min(I, max(R - A, 0)); other idle is reclaimable general capacity
+```
+
+Idle backs R **first**; it is not added to R again as an independent entitlement.
+For hand-off of charge q, test post-state A'=A-q, C'=C+q against the formula and
+holder ceiling before moving leases. For a coalesced copy q, A is unchanged and
+C'=C+q (source remains charged). General operations may use only free_for_C;
+preflight the full request before eviction. Reuse reader-backed idle first for
+reader growth. A general copy may reclaim only excess general idle, never
+reader-backed idle or the R entitlement. Physical actual_used also stays <= B.
+Reserve and workspace cannot shrink silently. Growth remains fallible and
+receive-driven with the bounded provisional block, not preallocation from P.
+
+Recommend R covering H's rounded block/lease cost. Guarantee capacity for the
+**next admitted frame after successful hand-off or return of the previous frame**;
+reader descriptors/workspace survive hand-off. Before then the complete packet
+still occupies A. A smaller explicit progress bound also limits whole admission;
+one block cannot promise arbitrary H-sized packets. Unsupported frames get typed
+positioned refusal, never automatic drain/chunks. No retention-credit waiting
+while holding reader input: consume/release, explicitly copy if authorized, or stop.
+
+Preserve **L2-COA-010 / L3-BUD-008 and #28**: in legacy non-session use, only
+block-credit waiters have priority; waiting_for_credits > 0 makes coalescing return
+WouldBlock **without eviction**. Queued begin_until readers do not block copies.
+In a session the sole reader draws from R and never becomes a credit waiter for
+admitted frames whose charged need <= R. Holders/coalescing never wait and draw
+only from B-W-R; the #28 gate remains for legacy use. A second/queued begin_until
+reader is a typed policy conflict, not a competing waiter. Session entry excludes
+incompatible active/queued assemblies; constructors/unclassified legacy handles
+cannot bypass R or take its assembly permit.
+
+**Holder byte_cap is a ceiling, not a reservation.** Caps may be overcommitted;
+admission is first-come under the lock and aggregate free_for_C. Another holder
+can receive WouldBlock below its own cap and may starve on retries. No inter-holder
+fairness guarantee: tmats must schedule/partition demand if needed. The reader's
+reserve is guaranteed regardless. Slot/workspace registration is real, bounded,
+charged W; it never grants an uncharged future constructor. Adding holders/W
+requires feasibility against the intact reserve before changing state.
+
+At B=268,435,456/H=128 MiB, a held maximum setup plus another maximum frame needs
+**more than 256 MiB including W/leases**. Refuse that configuration/hand-off or
+explicitly raise B/reduce retention or admission; no default change. Core pool B
+and tmats's **512 MiB ledger are separate domains**: HeldPacket backing/leases are
+charged once in core B. Tmats records external-core attribution but excludes those
+same bytes from its ledger-owned total. Its document/decoded/output allocations
+are ledger-owned (including an explicit copied document, if authorized). Combined
+reporting adds core actual_used and tmats-owned charges, never adds held-core C
+again. This is not a single 512 MiB process cap: combined accounted capacity can
+reach B + 512 MiB; source/runtime/allocator overhead needs additional headroom.
+
+## L2-HOT-008 cost and qualification
+
+Unretained packets add O(1) counter work under existing per-block lock operations,
+with **no new lock acquisition or allocation**. Hand-off adds one lock acquisition
+and bounded descriptor moves, no payload copy; held-block Drop updates the holder
+account under the same existing return lock. Precharged slots/descriptors are
+reused. Verify this proposed cost contract with the existing zero-warmed-allocation
+and four-worker burst tests plus read_strategy_bench, informational **no timing
+gate**. It is not a measured claim about unimplemented APIs.
+
+Test stalled holders while the reader completes its maximum frame, full-slot
+reuse without replacement buffers, exact-fit/one-byte-short limits, transfer/
+refusal/Drop/cancel conservation, idle backing/eviction and all constructor/legacy/
+coalescing bypasses. Assert both formulas and holder ceilings at handshakes; use
+watchdogs, checked 32-bit arithmetic and RSS/commit mutants without raising gates.
+Deadlines/cancellation remain cooperative: capacity progress does not promise
+progress through blocking I/O/callbacks, allocation failure or OS/CPU starvation.
 
 ## Types migration and semver
 
@@ -101,11 +161,10 @@ resolve published registry types 0.2, without path/git substitutes. Then qualify
 publish core 0.3 before tmats 0.1 package verification. Validator aligns to the
 same family; its release is separate. Every publication needs owner authorization.
 
-After design approval, slice inventory/holder attribution, enforced reserve, then
-types/facts integration. Test exact-fit/one-byte-short limits, atomic hand-off/
-refusal/Drop/cancel, stalled multiple holders while the reader completes its H-sized
-frame, constructors/legacy assembly/coalescing bypasses, idle reuse, checked 32-bit
-accounting and zero warmed allocations. Use watchdogs and RSS/commit controls that
-kill reserve-stealing/unbounded-retention mutants without raising existing gates.
-Semver-check core 0.2 -> 0.3 and compile consumer identity/facts fixtures on MSRV.
-No source, manifest, current release notes or policy is changed by this proposal.
+Adoption also needs a **tmats-side ADR-0036 prerequisite update** from "types 0.2
+and core 0.2" to "types 0.2 and core 0.3" (as identified by this review), retaining
+the zero-extra-copy decision unless the owner explicitly overrides it. No tmats
+repository changes are made here. After approval, slice precharged inventory/
+handoff, reserve enforcement, then types/facts integration; semver-check 0.2 ->
+0.3 and compile consumer identity/facts fixtures on MSRV. No source, manifest,
+current release notes or implemented policy is changed by this proposal.
