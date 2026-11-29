@@ -46,6 +46,18 @@ W+R+C <= B. Derive actual 0.3 charges per target before selecting defaults.
 | 256 MiB = 268,435,456 | 134,209,536 minus W | Short by **16,384 + W bytes**: hand-off must refuse without consuming R; reader itself still progresses. |
 | 320 MiB = 335,544,320 | 201,318,400 minus W | Fits, leaving **67,092,480 minus W bytes**. Justification for keeping 320: capacity for one future maximum-packet zero-copy hand-off, plus useful general headroom. |
 
+**Existing user-visible default difference (not just a future holder):**
+
+| Existing legacy operation, no protected-session entitlement/other owners | B=256 MiB | B=320 MiB |
+| --- | --- | --- |
+| Explicit coalesce_until of one maximum 128 MiB setup | Old blocks R + new contiguous 134,217,728 = **268,443,648**, plus copied-owner metadata M and W: exceeds B by **8,192 + M + W bytes**; refuses. | Fits when M+W is bounded, leaving **67,100,672 - M - W bytes**; becomes admissible at defaults. |
+
+M is the coalesced owner's charge, not a second W charge; derive both from the
+actual layout. This row describes legacy explicit coalescing, not permission to
+borrow R in a protected session. Tmats setup-copy A copies text from spans/chunks
+and does **not** require coalescing, so this added behavior does not change the
+256 MiB recommendation; it is nevertheless a default change the owner must see.
+
 Under either B, one maximum reader packet plus bounded W fits independently of
 holder return. Setup text up to 128 MiB is in the separate tmats ledger, not C.
 256 therefore supports the reduced TMATS path; 320 buys extra **future holder
@@ -53,6 +65,18 @@ admission**, not a stronger reserve guarantee. A reserve prevents holder-caused
 reader stalls; it cannot make arbitrary retention fit or promise every hand-off
 succeeds. Proposed combined accounted caps are 256+512=**768 MiB** or
 320+512=**832 MiB**, plus external overhead. Neither is one 512 MiB process cap.
+
+### Tmats-side ledger caveat (review-reported, not a core blocker)
+
+The reviewer reports tmats's source +24-byte region-per-item model. With a full
+128 MiB source, source/regions alone cost **594,392,792 bytes** for 7-byte average
+items (floor count), exceeding its 512 MiB ledger; 8-byte items cost exactly
+**536,870,912 bytes**, leaving no room for other ledger charges. At 30 bytes the
+same model is about 242 MB. Thus setup-copy A removes core fragment amplification,
+not every possible ledger refusal for conforming, pathologically short items.
+Tmats must state this in its ADR-0036 setup-copy amendment and qualify its actual
+ledger admission. These are attributed review calculations, not results from
+inspecting or modifying tmats here. Core's reserve/budget recommendation is unchanged.
 
 ## Reserve contract (option 2; API sketch in the design)
 

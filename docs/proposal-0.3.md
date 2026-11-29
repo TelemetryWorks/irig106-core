@@ -92,6 +92,10 @@ reduced-scope justification is an extra future maximum-packet zero-copy admissio
 On reviewed 64-bit 0.2 geometry, R=134,225,920: 256 MiB leaves 134,209,536-W for C
 but is 16,384+W bytes short of another max packet; 320 leaves 201,318,400-W and
 fits that pair with 67,092,480-W spare. Derive future layout charges per target.
+Keeping 320 also makes the existing **legacy** explicit maximum-setup coalescing
+admissible: old blocks plus contiguous payload need 268,443,648 bytes before
+owner metadata/workspace, already 8,192 over 256 MiB. See the plan's owner table;
+setup-copy A does not need this copy, so the 256 recommendation is unchanged.
 
 Core backing is charged once in core B; copied setup text and other tmats-owned
 allocations belong to its separate ledger. Combined accounted bounds are
