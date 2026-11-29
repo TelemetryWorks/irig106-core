@@ -600,3 +600,61 @@ fn protected_owner_charges_exact_control_workspace_beyond_buffer_and_reader() {
     assert_eq!(pool.stats().unwrap().used_bytes, cold);
     assert_eq!(pool.stats().unwrap().reserved_bytes, 0);
 }
+
+#[test]
+fn cancel_with_worker_held_packet_preserves_borrow_and_returns_credits_once() {
+    support::watchdog(Duration::from_secs(5), || {
+        use std::{sync::mpsc::sync_channel, thread};
+        let pool = BlockPool::with_defaults().unwrap();
+        let cold = pool.stats().unwrap().used_bytes;
+        let mut held = PacketBuf::new(pool.clone()).unwrap();
+        let mut r = ProtectedReader::stream(
+            Frames::new(vec![28, 28], 1),
+            WholePolicy::new(),
+            pool.clone(),
+            ReserveLimits::new().with_progress_blocks(1),
+        )
+        .unwrap();
+        r.next_packet(until()).unwrap();
+        r.try_transfer_into(&mut held).unwrap();
+        let (ready, ready_rx) = sync_channel(1);
+        let (go, go_rx) = sync_channel(1);
+        let worker = thread::spawn(move || {
+            let data = held.data_spans().next().unwrap();
+            ready.send(()).unwrap();
+            go_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(data, [0x31; 4]);
+            drop(held);
+        });
+        ready_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        let charge = pool.stats().unwrap().general_bytes;
+        pool.cancel().unwrap();
+        assert!(matches!(
+            r.next_packet(until()).unwrap_err().reason,
+            ErrorKind::Pool {
+                source: PoolError::Cancelled,
+                ..
+            }
+        ));
+        drop(r);
+        assert_eq!(pool.stats().unwrap().general_bytes, charge);
+        go.send(()).unwrap();
+        let end = until();
+        while !worker.is_finished() {
+            assert!(Instant::now() < end);
+            thread::yield_now();
+        }
+        worker.join().unwrap();
+        let s = pool.stats().unwrap();
+        assert_eq!(
+            (
+                s.reader_bytes,
+                s.general_bytes,
+                s.reserved_bytes,
+                s.allocated_blocks
+            ),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(s.used_bytes, cold);
+    });
+}

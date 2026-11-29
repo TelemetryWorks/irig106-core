@@ -29,6 +29,18 @@ class WholeResources(unittest.TestCase):
         with self.assertRaises(MemoryCeilingExceeded):
             validate(sample, (256+64)*1024,288*1024)
 
+    def test_whole_budget_stress_touches_budget_not_only_entitlements(self):
+        self.assertEqual(CASES["budget-stress"],336)
+        sample=dict(phase="saturated",budget=str(320*1024*1024),used=str(320*1024*1024-3),
+                    blocks="256",idle="0",reader="134227968",reserved="134227968",
+                    general="201177117",coalesced="201177117")
+        validate(sample,326*1024,336*1024)
+        for changed in [dict(blocks="0"),dict(reader="0"),dict(coalesced="0"),dict(used=str(256*1024*1024))]:
+            with self.subTest(changed=changed),self.assertRaises(AssertionError):
+                validate(sample|changed,326*1024,336*1024)
+        with self.assertRaises(MemoryCeilingExceeded):
+            validate(sample, (320+32)*1024,336*1024)
+
     def test_macos_byte_units_and_fail_closed_reports(self):
         from check_whole_resources import unix_peak_kib
         report = "  0.01 real 0.00 user 0.00 sys\n   12582912  maximum resident set size\n"

@@ -2055,3 +2055,128 @@ fn protected_reader_and_prepared_transfer_allocate_zero_after_warmup() {
         assert_eq!(count, 0);
     });
 }
+
+#[test]
+fn protected_four_worker_bursts_keep_reader_progress_and_zero_warm_allocations() {
+    watchdog(Duration::from_secs(15), || {
+        use std::{sync::mpsc::sync_channel, thread};
+        fn counted<T>(f: impl FnOnce() -> T) -> (T, usize) {
+            ALLOCATIONS.with(|c| {
+                assert!(c.get().is_none());
+                c.set(Some(0));
+            });
+            let result = f();
+            (result, ALLOCATIONS.with(|c| c.replace(None).unwrap()))
+        }
+        let mut bytes = Vec::new();
+        for index in 0..68u32 {
+            let mut b = frame(28, (index % 4) as u16, 9, 0);
+            b[24..28].copy_from_slice(&index.to_le_bytes());
+            bytes.extend(b);
+        }
+        let pool = BlockPool::new(18 * BLOCK_BYTES + 131072).unwrap();
+        let mut available: Vec<_> = (0..16)
+            .map(|_| PacketBuf::new(pool.clone()).unwrap())
+            .collect();
+        let mut reader = ProtectedReader::stream(
+            Cursor::new(bytes),
+            WholePolicy::new(),
+            pool.clone(),
+            ReserveLimits::new().with_progress_blocks(1),
+        )
+        .unwrap();
+        let (returned, returns) = sync_channel(16);
+        let (ready, ready_rx) = sync_channel(4);
+        let (mut inputs, mut releases, mut workers) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..4 {
+            let (send, receive) = sync_channel::<PacketBuf>(4);
+            let (release, go) = sync_channel(1);
+            inputs.push(send);
+            releases.push(release);
+            let (returned, ready) = (returned.clone(), ready.clone());
+            workers.push(thread::spawn(move || {
+                for _ in 0..4 {
+                    let buffers: [PacketBuf; 4] = std::array::from_fn(|_| {
+                        receive.recv_timeout(Duration::from_secs(5)).unwrap()
+                    });
+                    ready.send(()).unwrap();
+                    go.recv_timeout(Duration::from_secs(5)).unwrap();
+                    for mut buffer in buffers {
+                        let (index, allocations) = counted(|| {
+                            let data = buffer.data_spans().next().unwrap();
+                            let index = u32::from_le_bytes(data.try_into().unwrap());
+                            assert_eq!(buffer.info().unwrap().offset, u64::from(index) * 28);
+                            assert_eq!(buffer.info().unwrap().header.channel(), (index % 4) as u16);
+                            buffer.clear();
+                            index
+                        });
+                        returned.send((buffer, index, allocations)).unwrap();
+                    }
+                }
+            }));
+        }
+        let mut seen = [false; 68];
+        let mut allocations = 0;
+        for round in 0..4 {
+            for index in 0..16 {
+                let mut buffer = available.pop().unwrap();
+                let (_, count) = counted(|| {
+                    assert!(matches!(
+                        reader.next_packet(deadline()).unwrap(),
+                        Some(WholeEvent::Packet)
+                    ));
+                    reader.try_transfer_into(&mut buffer).unwrap();
+                });
+                if round > 0 {
+                    allocations += count;
+                }
+                inputs[index % 4].send(buffer).unwrap();
+            }
+            for _ in 0..4 {
+                ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+            // Every worker is gated with its four packets: no holder can return credits.
+            let (_, count) = counted(|| {
+                reader.next_packet(deadline()).unwrap();
+            });
+            if round > 0 {
+                allocations += count;
+            }
+            let packet = reader.packet().unwrap();
+            let index = u32::from_le_bytes(packet.data_spans().next().unwrap().try_into().unwrap());
+            assert_eq!(index, round * 17 + 16);
+            seen[index as usize] = true;
+            let s = pool.stats().unwrap();
+            assert_eq!(
+                (s.allocated_blocks, s.idle_blocks, s.waiting_for_credits),
+                (17, 0, 0)
+            );
+            assert_eq!(s.reader_bytes, s.reserved_bytes);
+            assert!(s.used_bytes <= s.budget_bytes);
+            assert_eq!(s.block_allocations, 17);
+            for release in &releases {
+                release.send(()).unwrap();
+            }
+            for _ in 0..16 {
+                let (buffer, index, count) = returns.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(!seen[index as usize]);
+                seen[index as usize] = true;
+                if round > 0 {
+                    allocations += count;
+                }
+                available.push(buffer);
+            }
+        }
+        for worker in workers {
+            let until = deadline();
+            while !worker.is_finished() {
+                assert!(Instant::now() < until);
+                thread::yield_now();
+            }
+            worker.join().unwrap();
+        }
+        assert!(seen.into_iter().all(|v| v));
+        assert_eq!(allocations, 0);
+        assert!(reader.next_packet(deadline()).unwrap().is_none());
+    });
+}
