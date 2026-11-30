@@ -1,4 +1,4 @@
-# Core 0.2 ordered consumers and optional streaming contract
+# Core 0.3 ordered consumers and optional streaming contract
 
 ## Executable whole-packet path
 
@@ -165,3 +165,22 @@ are nonterminal; Uncorroborated, allocation, cancellation/deadline, source/I/O a
 structural failures remain terminal. into_inner discards cached header/read-ahead;
 stopping does not rewind the underlying transport. The cache is one fixed
 metadata record charged through reader size at construction, never a body buffer.
+
+## Owning reserve in core 0.3
+
+The executable ordered example retains WholePacketReader with bounded reusable
+owners; it does not select ProtectedReader implicitly. Opt in to ProtectedReader
+for protected next-frame capacity: prepare empty same-pool receivers, call
+next_packet/packet(), observe metadata once on the ordered path, then
+try_transfer_into and dispatch the receiver. The reader retains its own buffer.
+General holders/copies cannot consume R; arbitrary retention still can refuse.
+Use CreditInventory to sum distinct retained owners, not DATA slice lengths.
+Core enforces aggregate reserve, not per-holder quotas or an orchestrator.
+
+Tmats copies setup text into its own ledger (owner setup-copy A); release each
+core view before requesting the next fragment. Do not retain one 512 KiB block
+per tiny setup fragment. Core's 600-fragment transport oracle is not a TMATS
+parser or record-closure proof. Pools, document storage, parsed metadata and queues
+need disjoint bounds; combining core B=320 MiB with a 512 MiB tmats ledger is
+832 MiB of accounted domains plus external overhead, not one process cap.
+See [API](api.md), [migration](migration.md) and [coverage/limits](coverage-0.3.md).

@@ -112,10 +112,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
           components: rustfmt, clippy
+      - name: Semver audit against v0.2.0 (patch strict; foreign identity checked separately)
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          python3 scripts/release/install_semver_tool.py "$RUNNER_TEMP/semver-tools"
+          test "$(git rev-parse 'v0.2.0^{commit}')" = 054d625e23e9f7a467cdf885fe9702bd043aaeae
+          "$RUNNER_TEMP/semver-tools/cargo-semver-checks" --version
+          "$RUNNER_TEMP/semver-tools/cargo-semver-checks" semver-checks -p irig106-core --baseline-rev v0.2.0 --release-type patch --color never
+          python3 scripts/check_types_identity.py
       - run: python3 scripts/test_workspace.py
       - run: python3 scripts/test_rss_probe.py
       - run: python3 scripts/test_whole_resources.py

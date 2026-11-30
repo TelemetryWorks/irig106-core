@@ -1,11 +1,11 @@
 # irig106-core
 
-Development snapshot **0.3.0-dev.0** migrates the public dependency to published
+Release candidate **0.3.0** migrates the public dependency to published
 irig106-types 0.2 and adds scalar PacketFacts adapters. The pool now defaults to
 320 MiB and exposes per-buffer credit snapshots. ProtectedReader owns its reusable
 packet storage and protects capacity for the next admitted frame, with optional
 zero-copy transfer into prepared receivers.
-No release is authorized. See [migration](docs/verification-v03-types.md) and
+Tagging/publication require a separate owner go-ahead. See [migration](docs/verification-v03-types.md) and
 [reserve accounting](docs/verification-v03-reserve.md) and
 [owning-reader evidence](docs/verification-v03-reader.md).
 
@@ -32,9 +32,9 @@ path; chunk/drain results are distinct, never complete-packet inventory input.
 The virtual workspace has one library at crates/irig106-core, Rust edition 2024,
 MSRV 1.85 and Apache-2.0. Published `irig106-types ^0.2` (default features off,
 locked to 0.2.0) supplies the shared `Rtc`/`PacketFacts` and is the sole dependency.
-This is a breaking core 0.3 development step; core 0.2 used types 0.1. No no_std/alloc, payload decoding or full conformance claim.
+This is a breaking core 0.3 release; core 0.2 used types 0.1. No no_std/alloc, payload decoding or full conformance claim.
 
-- [Requirements](docs/requirements.md) and [0.2 coverage audit / open limits](docs/coverage-0.2.md)
+- [Requirements](docs/requirements.md) and [0.3 coverage audit / open limits](docs/coverage-0.3.md)
 - [API contract](docs/api.md), [migration](docs/migration.md), [ordered/streaming consumers](docs/streaming.md)
 - [Design](docs/design-0.2.md), [seed provenance](docs/provenance.md), [0.2 historical notes](docs/releases/v0.2.0.md)
 - [Organization contributor guidance](https://github.com/TelemetryWorks/.github/blob/main/CONTRIBUTING.md)
@@ -53,14 +53,12 @@ CI covers MSRV, Linux/macOS/Windows, executed Windows i686 tests, public example
 package inventory/archived-source verification, dependency policy and workflow
 audits. Heavy memory qualification stays in CI: capture retains its 32 MiB RSS
 gate; whole-mode small cases use 12 MiB, with separately justified 24/80/144/272
-MiB pressure/large/coalesced ceilings. These probes are scoped regression evidence,
+MiB pressure/large/coalesced ceilings, plus 288 MiB pair and 336 MiB touched-budget gates. These probes are scoped regression evidence,
 not a general memory guarantee; RSS sees touched resident pages, not unwritten
-reserved capacity. See the [coverage audit](docs/coverage-0.2.md).
+reserved capacity. See the [coverage audit](docs/coverage-0.3.md).
 
 The [Trusted Publishing pipeline](docs/RELEASING.md) qualifies and verifies the
-development candidate and unsigned publish path, retaining the pinned published 0.0.1
-known-good fixture. Development-version gate findings for missing final dated release records are
-expected until the later candidate-preparation slice; a PR dry run is not release
-readiness. Preparing this version does not authorize publication.
+0.3.0 candidate, package and unsigned publish path, retaining the pinned published
+0.0.1 known-good fixture. Passing a PR dry run does not authorize a tag or publish.
 Tagging, signing, crates-io approval and publication require the owner's release
-decision; no local token upload or settings change is part of this PR.
+decision; no local token upload or settings change is part of preparation.

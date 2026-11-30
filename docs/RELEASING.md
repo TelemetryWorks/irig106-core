@@ -2,9 +2,9 @@
 
 The repository uses the **base** [org standard at 2adedc5](https://github.com/TelemetryWorks/.github/blob/2adedc5aaf27b7bafb54ad05a51bc17d89b65d3e/docs/TRUSTED-PUBLISHING.md),
 which retains the fcceb02 requirements, adopted in reviewed PR12.
-The workspace is at 0.3.0-dev.0 during reviewed implementation slices; the
-final 0.3 version/dated notes are deferred to candidate preparation. Development
-PR gate findings for missing final release records do not authorize any tag.
+The workspace and dated CHANGELOG/release notes prepare **0.3.0**. Candidate
+checks are read-only publication preparation, not permission to tag or publish.
+The owner must accept the [coverage/open-limits record](coverage-0.3.md).
 Release preparation follows the same standard. Release preparation requires independent exact-head
 review, a passing PR dry run and owner merge. After the owner confirms Trusted
 Publisher settings, the coordinator pushes the annotated tag and the owner
@@ -15,7 +15,7 @@ Identity remains **TelemetryWorks/irig106-core**, **trusted-publishing.yml**,
 environment **crates-io**, workflow name **Trusted publishing**. The virtual
 workspace releases its single library at crates/irig106-core; changing that set
 fails closed until ordering/membership are reviewed. Types stays an external registry dependency, not part of core's release set.
-Core 0.3 development now requires types ^0.2, locked to verified published 0.2.0;
+Core 0.3 requires types ^0.2, locked to verified published 0.2.0;
 core 0.2's historical dependency was types 0.1.
 
 The six base jobs are Release gate, Build, Checksums and attestations, Publish
@@ -61,7 +61,7 @@ registration for this exact filename/environment, trustpub_only=true, required
 owner approval, v* TAG deployment eligibility and disabled admin bypass. YAML
 guards are defense in depth; they do not create those server-side barriers.
 Only public registry only-mode was observed here; private registration and
-environment protection are not claimed verified. The 0.2 [coverage audit](coverage-0.2.md) records unverified limits and release
+environment protection are not claimed verified. The 0.3 [coverage audit](coverage-0.3.md) records unverified limits and release
 checks that require the owner/tag path; an unsigned dry run cannot discharge them.
 Prepare the version/lockfile,
 dated changelog and docs/releases/vX.Y.Z.md in a reviewed release-preparation PR.
