@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-11-29
+## [0.3.0] - 2026-11-30
 
 - Breaking public dependency change: use published irig106-types ^0.2 (defaults
   off, locked to 0.2.0). Re-exported Rtc and Header::rtc() have a distinct Rust
